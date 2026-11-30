@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace chris7197.DevDeck.Core;
 
-/// <summary>Applies narrowly scoped, syntax-aware whitespace edits to CSharpier output.</summary>
+/// <summary>Applies narrowly scoped, syntax-aware formatting edits to CSharpier output.</summary>
 public static class CSharpPostFormatter
 {
     private static readonly CSharpParseOptions _parseOptions = new(LanguageVersion.Preview);
@@ -42,6 +42,9 @@ public static class CSharpPostFormatter
             (source, root) = ApplyAndValidate(source, root, changes, cancellationToken);
         }
 
+        if (settings.RemoveSingleLineBraces || settings.RemoveSingleLineElseBraces || settings.RemoveSingleLineLoopBraces)
+            (source, root) = RemoveSingleLineBlocks(source, root, settings, cancellationToken);
+
         if (settings.EmbeddedStatementStyle != EmbeddedStatementStyle.Default)
         {
             var changes = new List<TextChange>();
@@ -55,7 +58,50 @@ public static class CSharpPostFormatter
             (source, root) = ApplyAndValidate(source, root, changes, cancellationToken);
         }
 
+        if (settings.BlankLineAfterGuardReturn)
+            (source, root) = AddBlankLinesAfterGuardReturns(source, root, cancellationToken);
+
         return source.ToString();
+    }
+
+    private static (SourceText Source, SyntaxNode Root) AddBlankLinesAfterGuardReturns(SourceText source, SyntaxNode root, CancellationToken cancellationToken)
+    {
+        var changes = new List<TextChange>();
+
+        foreach (SyntaxNode node in root.DescendantNodes())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (node is not IfStatementSyntax { Else: null, Statement: ReturnStatementSyntax returnStatement } guard)
+                continue;
+
+            // Only separate a guard clause from its next sibling statement.
+            // Never add whitespace before an enclosing brace or an else clause.
+            SyntaxList<StatementSyntax> statements = guard.Parent switch
+            {
+                BlockSyntax block => block.Statements,
+                SwitchSectionSyntax section => section.Statements,
+                _ => default
+            };
+
+            int index = statements.IndexOf(guard);
+            if (index < 0 || index + 1 >= statements.Count) continue;
+
+            StatementSyntax next = statements[index + 1];
+            int returnLine = LineNumber(source, returnStatement.SemicolonToken.SpanStart);
+            int nextLine = LineNumber(source, next.SpanStart);
+
+            // Leave existing blank lines and compact layouts alone. Do not move
+            // comments or directives, or separate them from their statements.
+            if (nextLine != returnLine + 1) continue;
+
+            TextSpan gap = TextSpan.FromBounds(returnStatement.Span.End, next.SpanStart);
+            if (!IsLayoutWhitespace(source.ToString(gap))) continue;
+
+            int insertionPoint = source.Lines[nextLine].Start;
+            changes.Add(new TextChange(new TextSpan(insertionPoint, 0), GetLineBreak(source, returnLine)));
+        }
+
+        return ApplyAndValidate(source, root, changes, cancellationToken);
     }
 
     private static SyntaxNode Parse(SourceText source, CancellationToken cancellationToken)
@@ -76,6 +122,83 @@ public static class CSharpPostFormatter
         if (!SyntaxFactory.AreEquivalent(root, updatedRoot))
             throw new InvalidOperationException("DevDeck C# formatting changed the syntax tree. The post-formatting changes were not written.");
         return (updated, updatedRoot);
+    }
+
+    private static (SourceText Source, SyntaxNode Root) RemoveSingleLineBlocks(SourceText source, SyntaxNode root, CSharpFormattingSettings settings, CancellationToken cancellationToken)
+    {
+        var changes = new List<TextChange>();
+        var blocks = new List<BlockSyntax>();
+
+        foreach (SyntaxNode node in root.DescendantNodes())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool enabled = node switch
+            {
+                IfStatementSyntax => settings.RemoveSingleLineBraces,
+                ElseClauseSyntax => settings.RemoveSingleLineElseBraces,
+                ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax => settings.RemoveSingleLineLoopBraces,
+                _ => false
+            };
+
+            if (!enabled || !TryGetEmbeddedStatement(node, out SyntaxToken headerEnd, out StatementSyntax? body) || body is not BlockSyntax block)
+                continue;
+
+            if (TryAddBraceRemovalChanges(source, headerEnd, block, changes))
+                blocks.Add(block);
+        }
+
+        if (blocks.Count == 0) return (source, root);
+
+        // Brace removal changes the tree intentionally. Construct the exact expected
+        // tree, then verify that the text edits did not change anything else.
+        SyntaxNode expectedRoot = root.ReplaceNodes(blocks, (_, rewritten) => rewritten.Statements[0]);
+        SourceText updated = source.WithChanges(changes.OrderBy(change => change.Span.Start));
+        SyntaxNode updatedRoot = Parse(updated, cancellationToken);
+
+        if (!SyntaxFactory.AreEquivalent(expectedRoot, updatedRoot))
+            throw new InvalidOperationException("DevDeck C# formatting changed more than the selected braces. The post-formatting changes were not written.");
+
+        return (updated, updatedRoot);
+    }
+
+    private static bool TryAddBraceRemovalChanges(SourceText source, SyntaxToken headerEnd, BlockSyntax block, List<TextChange> changes)
+    {
+        if (block.Statements.Count != 1) return false;
+
+        StatementSyntax statement = block.Statements[0];
+        if (!IsSimpleStatement(statement)) return false;
+
+        // Do not move declarations (including out variables and pattern variables)
+        // across a block boundary. Nested control flow is excluded by the allowlist.
+        if (statement.DescendantNodesAndSelf().Any(node => node is DeclarationExpressionSyntax or VariableDesignationSyntax))
+            return false;
+
+        // Preserve comments, directives, disabled text and other non-layout trivia.
+        if (block.DescendantTrivia(descendIntoTrivia: true).Any(trivia =>
+            !trivia.IsKind(SyntaxKind.WhitespaceTrivia) && !trivia.IsKind(SyntaxKind.EndOfLineTrivia)))
+            return false;
+
+        int bodyLine = LineNumber(source, statement.SpanStart);
+        int closeLine = LineNumber(source, block.CloseBraceToken.SpanStart);
+        if (bodyLine != LineNumber(source, statement.Span.End - 1) ||
+            LineNumber(source, block.OpenBraceToken.SpanStart) >= bodyLine || bodyLine >= closeLine)
+            return false;
+
+        TextSpan beforeOpen = TextSpan.FromBounds(headerEnd.Span.End, block.OpenBraceToken.SpanStart);
+        TextSpan afterOpen = TextSpan.FromBounds(block.OpenBraceToken.Span.End, statement.SpanStart);
+        TextSpan beforeClose = TextSpan.FromBounds(statement.Span.End, block.CloseBraceToken.SpanStart);
+        TextSpan afterClose = TextSpan.FromBounds(block.CloseBraceToken.Span.End, source.Lines[closeLine].End);
+
+        if (!IsLayoutWhitespace(source.ToString(beforeOpen)) || !IsLayoutWhitespace(source.ToString(afterOpen)) ||
+            !IsLayoutWhitespace(source.ToString(beforeClose)) || !IsLayoutWhitespace(source.ToString(afterClose)))
+            return false;
+
+        // Retain CSharpier's indentation for the statement and its existing line ending.
+        string indent = GetIndent(source, statement.SpanStart);
+        string newLine = GetLineBreak(source, LineNumber(source, headerEnd.SpanStart));
+        changes.Add(new TextChange(TextSpan.FromBounds(headerEnd.Span.End, statement.SpanStart), newLine + indent));
+        changes.Add(new TextChange(TextSpan.FromBounds(statement.Span.End, source.Lines[closeLine].End), ""));
+        return true;
     }
 
     private static SyntaxToken FirstAfterAttributes(SyntaxNode node, SyntaxList<AttributeListSyntax> attributes)
@@ -139,7 +262,7 @@ public static class CSharpPostFormatter
     private static void AddEmbeddedChanges(SourceText source, SyntaxNode header, SyntaxToken headerEnd, StatementSyntax body,
         CSharpFormattingSettings settings, Dictionary<int, string> movedIndents, List<TextChange> changes)
     {
-        // Never add/remove braces or move an empty loop statement. Preserve else-if chains.
+        // Brace removal is handled in a separate pass. Preserve empty statements and else-if chains.
         if (body is BlockSyntax or EmptyStatementSyntax || (header is ElseClauseSyntax && body is IfStatementSyntax)) return;
         SyntaxToken first = body.GetFirstToken();
         SyntaxToken headerStart = header.GetFirstToken();

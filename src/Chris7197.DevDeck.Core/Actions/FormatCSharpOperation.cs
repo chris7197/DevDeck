@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace chris7197.DevDeck.Core;
 
 /// <summary>Format one saved, active C# source file using the bundled standalone PowerShell wrapper.</summary>
-public sealed class FormatCSharpOperation(VisualStudioDocumentService documents, DeckSettings? settings = null) : IDevDeckOperation
+public sealed class FormatCSharpOperation(VisualStudioDocumentService documents, CSharpFormattingSettings? settings = null) : IDevDeckOperation
 {
     public string Name => "Format C# File";
     public string PluginActionId => "com.chris7197.devdeck.csharpier.format";
@@ -46,8 +46,7 @@ public sealed class FormatCSharpOperation(VisualStudioDocumentService documents,
         foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                      "-File", script, "-Path", active.FilePath })
             info.ArgumentList.Add(argument);
-        CSharpFormattingSettings? formatting = settings?.CSharpFormatting;
-        if (formatting?.IsEnabled == true) info.ArgumentList.Add("-NoCache");
+        if (settings?.IsEnabled == true) info.ArgumentList.Add("-NoCache");
 
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start PowerShell.");
         Task<string> stdout = process.StandardOutput.ReadToEndAsync(context.CancellationToken);
@@ -67,7 +66,7 @@ public sealed class FormatCSharpOperation(VisualStudioDocumentService documents,
         if (process.ExitCode != 0)
             return new(false, $"CSharpier failed (exit {process.ExitCode}): {message}");
         string formatter = "CSharpier";
-        if (formatting is { IsEnabled: true })
+        if (settings is { IsEnabled: true })
         {
             // An ignored or generated file can produce exit 0 without being processed.
             // With cache disabled, require the normal single-file success summary.
@@ -76,7 +75,7 @@ public sealed class FormatCSharpOperation(VisualStudioDocumentService documents,
             await context.ProgressAsync("Applying DevDeck C# formatting rules...");
             try
             {
-                bool changed = await CSharpFormattedFile.ApplyAsync(active.FilePath, formatting, context.CancellationToken);
+                bool changed = await CSharpFormattedFile.ApplyAsync(active.FilePath, settings, context.CancellationToken);
                 formatter += changed ? " and DevDeck formatting rules" : " (DevDeck rules: no additional changes)";
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

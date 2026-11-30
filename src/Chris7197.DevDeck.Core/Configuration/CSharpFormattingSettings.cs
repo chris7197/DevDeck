@@ -18,6 +18,15 @@ public sealed class CSharpFormattingSettings
     public int SameLineMaxLength { get; set; } = 140;
     public int IndentSize { get; set; } = 4;
     public bool UseTabs { get; set; }
+    /// <summary>Remove braces from safe, single-line if bodies after CSharpier.</summary>
+    public bool RemoveSingleLineBraces { get; set; } = true;
+
+    /// <summary>Apply the same rule to else bodies.</summary>
+    public bool RemoveSingleLineElseBraces { get; set; } = true;
+
+    /// <summary>Apply the same rule to for, foreach, while and do bodies.</summary>
+    public bool RemoveSingleLineLoopBraces { get; set; } = true;
+    public bool BlankLineAfterGuardReturn { get; set; } = true;
 
     [JsonIgnore]
     public bool IsEnabled => EmbeddedStatementStyle != EmbeddedStatementStyle.Default || KeepMethodSignaturesOnSingleLine;

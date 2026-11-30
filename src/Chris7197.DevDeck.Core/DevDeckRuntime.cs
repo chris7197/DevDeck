@@ -67,7 +67,7 @@ public sealed class DevDeckRuntime
                 new CloseOtherVisualStudioTabsOperation(VisualStudioCom),
                 new ShortcutOperation(CloseOtherTabsOperation.OldSsmsActionId, "Close Others",
                     "CTRL+ALT+SHIFT+W", DevDeckIcons.CloseOthers, "SqlServer", Profiles, foreground)),
-            new FormatCSharpOperation(documents, settings),
+            new FormatCSharpOperation(documents, settings.CSharpFormatting),
             new FormatSqlOperation(foreground, visualStudio, VisualStudioCom,
                 new chris7197SqlFormatter(), settings, log),
             new OpenSolutionOperation(visualStudio),
