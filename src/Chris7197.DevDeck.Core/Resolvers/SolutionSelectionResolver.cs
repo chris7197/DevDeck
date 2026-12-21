@@ -23,13 +23,28 @@ public sealed class SolutionSelectionResolver(
     private const int PageSize = 9;
 
     /// <returns>Selected solution or null when the user cancels.</returns>
-    public async Task<DeveloperContext?> ResolveAsync(
-        string actionName,
-        bool saveAllBeforeExecute = false,
-        CancellationToken cancellationToken = default)
+    public Task<DeveloperContext?> ResolveAsync(string actionName, bool saveAllBeforeExecute = false,
+        CancellationToken cancellationToken = default) =>
+        ResolveAsync(actionName, saveAllBeforeExecute, cancellationToken, null, false);
+
+    public async Task<DeveloperContext?> ResolveAsync(string actionName, bool saveAllBeforeExecute,
+        CancellationToken cancellationToken, ForegroundWindowInfo? invocationWindow, bool invocationCaptured)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        VisualStudioSolutionInstance? selected = await discovery.GetFocusedSolutionAsync(cancellationToken);
+        VisualStudioSolutionInstance? selected;
+        if (invocationCaptured)
+        {
+            if (invocationWindow is not null && invocationWindow.ProcessName.Equals("devenv", StringComparison.OrdinalIgnoreCase))
+            {
+                EditorWindowGuard.RequireForeground(invocationWindow);
+                selected = await discovery.GetFocusedSolutionAsync(cancellationToken);
+                if (selected is null || selected.ProcessId != invocationWindow.ProcessId)
+                    throw new InvalidOperationException("The original Visual Studio solution is no longer available.");
+                EditorWindowGuard.RequireForeground(invocationWindow);
+            }
+            else selected = null; // The press was outside VS: offer the explicit chooser, never guess a new foreground solution.
+        }
+        else selected = await discovery.GetFocusedSolutionAsync(cancellationToken);
 
         if (selected is null)
         {
@@ -76,6 +91,9 @@ public sealed class SolutionSelectionResolver(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (invocationCaptured && invocationWindow is not null &&
+            invocationWindow.ProcessName.Equals("devenv", StringComparison.OrdinalIgnoreCase))
+            EditorWindowGuard.RequireForeground(invocationWindow);
         if (saveAllBeforeExecute)
             await discovery.SaveAllAsync(selected.ProcessId, selected.SolutionPath, cancellationToken);
 

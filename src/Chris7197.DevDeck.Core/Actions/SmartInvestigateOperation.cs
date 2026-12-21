@@ -29,7 +29,7 @@ public sealed class SmartInvestigateOperation(
 
     public async Task<DevDeckOperationResult> ExecuteAsync(DevDeckOperationContext context)
     {
-        string text = await SmartInvestigationService.ReadClipboardAsync();
+        string text = await SmartInvestigationService.ReadClipboardAsync(context.CancellationToken);
         return await InvestigateTextAsync(text, context);
     }
 

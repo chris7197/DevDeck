@@ -63,7 +63,7 @@ public sealed class VisualStudioDocumentService(VisualStudioComDispatcher? dispa
             catch (Exception ex) when (ex is COMException or RuntimeBinderException) { }
             result = new VisualStudioActiveDocument(Path.GetFullPath(filePath), line, column, saved);
             return true;
-        });
+        }, processId);
         if (!found)
             throw new InvalidOperationException("The selected Visual Studio instance is no longer available.");
         return result;
@@ -111,7 +111,7 @@ public sealed class VisualStudioDocumentService(VisualStudioComDispatcher? dispa
                 // necessarily expose ProjectItem/ContainingProject. Do not guess a project.
             }
             return true;
-        });
+        }, processId);
         if (!found)
             throw new InvalidOperationException("The selected Visual Studio instance is no longer available.");
         return result;

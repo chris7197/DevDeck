@@ -22,6 +22,9 @@ public sealed class CloseOtherVisualStudioTabsOperation(VisualStudioComDispatche
         uint pid = context.Developer.VisualStudioProcessId ?? throw new InvalidOperationException(
             "Choose a running Visual Studio instance; this action cannot target an unbound solution path.");
         string expectedPath = context.Developer.RequireSolutionPath();
+        ForegroundWindowInfo? target = EditorWindowGuard.InvocationWindow(context);
+        if (target is null || target.ProcessId != pid || !EditorWindowGuard.StillForeground(target))
+            return new(false, "The intended Visual Studio editor lost focus. No tabs were closed.");
         await _dispatcher.InvokeAsync(() =>
         {
             bool found = VisualStudioRot.Visit((dte, currentPid, hwnd, path) =>
@@ -31,11 +34,22 @@ public sealed class CloseOtherVisualStudioTabsOperation(VisualStudioComDispatche
                     throw new InvalidOperationException("Visual Studio changed solutions; no tabs were closed.");
                 if (!VisualStudioRot.IsValidWindow(hwnd))
                     throw new InvalidOperationException("Visual Studio window is no longer available.");
-                if (dte.ActiveDocument is null)
+                dynamic document = dte.ActiveDocument;
+                if (document is null)
                     throw new InvalidOperationException("Select an open document tab in Visual Studio first.");
+                string documentPath = (string)document.FullName;
+                dynamic command = dte.Commands.Item("File.CloseAllButThis", 0);
+                if (!(bool)command.IsAvailable)
+                    throw new InvalidOperationException("Visual Studio cannot close other tabs in the current state.");
+                dynamic active = dte.ActiveDocument;
+                if (active is null || !string.Equals((string)active.FullName, documentPath, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The active document changed. No tabs were closed.");
+                EditorWindowGuard.RequireForeground(target);
+                context.CancellationToken.ThrowIfCancellationRequested();
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 dte.ExecuteCommand("File.CloseAllButThis");
                 return true;
-            });
+            }, pid);
             if (!found) throw new InvalidOperationException("The selected Visual Studio instance has closed.");
             return true;
         }, mayModifyVisualStudio: true, cancellationToken: context.CancellationToken);

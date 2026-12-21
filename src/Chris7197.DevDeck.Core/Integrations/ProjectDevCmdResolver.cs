@@ -46,7 +46,7 @@ internal sealed class ProjectDevCmdResolver(VisualStudioComDispatcher dispatcher
                 // Miscellaneous files, designers and virtual projects need not have a real csproj.
             }
             return true;
-        });
+        }, processId);
         if (!found)
             throw new InvalidOperationException("The selected Visual Studio instance is no longer available.");
         return result;

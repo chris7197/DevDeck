@@ -82,7 +82,9 @@ public sealed class OpenProjectDeveloperPromptOperation(VisualStudioComDispatche
 
                 // A contextual command must be invoked on the project node; opening
                 // View.Terminal alone starts at the solution root, not this directory.
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 explorerWindow.Activate();
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 node.Select(1); // EnvDTE.vsUISelectionType.vsUISelectionTypeSelect
                 string? command = FindProjectTerminalCommand(dte);
                 if (command is null)
@@ -91,10 +93,11 @@ public sealed class OpenProjectDeveloperPromptOperation(VisualStudioComDispatche
                         "Try right-clicking the project in Solution Explorer > Open in Terminal. " +
                         "This action deliberately does not open an external shell or a terminal in the wrong directory.");
 
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 dte.ExecuteCommand(command);
                 opened = (projectName, directory);
                 return true;
-            });
+            }, pid);
             if (!found)
                 throw new InvalidOperationException("The selected Visual Studio instance is no longer available.");
             return opened ?? throw new InvalidOperationException("Visual Studio did not open a terminal.");

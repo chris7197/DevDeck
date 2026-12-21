@@ -39,7 +39,7 @@ public sealed class VisualStudioLocator(VisualStudioComDispatcher? dispatcher = 
                 if (runningPid != pid.Value) return false;
                 result = new VisualStudioSolutionInstance(path, runningPid, hwnd);
                 return true;
-            });
+            }, pid.Value);
             if (result is null)
                 throw new InvalidOperationException(
                     "The focused Visual Studio window has closed or does not have a saved solution.");
@@ -73,9 +73,10 @@ public sealed class VisualStudioLocator(VisualStudioComDispatcher? dispatcher = 
                 if (!VisualStudioRot.IsValidWindow(hwnd))
                     throw new InvalidOperationException("The selected Visual Studio window is no longer open.");
                 // Fail closed: if this throws or times out, we must not continue with Git.
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 dte.ExecuteCommand("File.SaveAll");
                 return true;
-            });
+            }, processId);
             if (!found)
                 throw new InvalidOperationException("The selected Visual Studio instance is no longer available. No files were saved.");
             return true;
@@ -108,11 +109,12 @@ public sealed class VisualStudioLocator(VisualStudioComDispatcher? dispatcher = 
             {
                 if (!VisualStudioRot.IsValidWindow(hwnd))
                     throw new InvalidOperationException("Visual Studio closed before Save All.");
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 dte.ExecuteCommand("File.SaveAll");
             }
             result = path;
             return true;
-        });
+        }, selectedPid);
         return result ?? throw new InvalidOperationException(
             "Could not access the Visual Studio solution through DTE. " +
             "The window might have closed, be loading, or have an unavailable automation server.");
@@ -120,12 +122,8 @@ public sealed class VisualStudioLocator(VisualStudioComDispatcher? dispatcher = 
 
     private static uint? GetForegroundVisualStudioPid()
     {
-        IntPtr hwnd = GetForegroundWindow();
-        if (!VisualStudioRot.IsValidWindow(hwnd)) return null;
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        return VisualStudioRot.IsLiveVisualStudio(pid) ? pid : null;
+        ForegroundWindowInfo? window = new WindowsForegroundWindowReader().Read();
+        return window is not null && window.ProcessName.Equals("devenv", StringComparison.OrdinalIgnoreCase)
+            ? window.ProcessId : null;
     }
-
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 }

@@ -7,7 +7,11 @@ try
     TestLogReaderAndSeverity();
     Console.WriteLine("PASS: tray log parsing, multiline errors, incremental notifications and rotation");
     TestActionCoordinator();
-    Console.WriteLine("PASS: concurrent independent keys, one key at a time, exclusive mutations");
+    Console.WriteLine("PASS: independent keys, exclusive project/editor/keyboard/clipboard reservations");
+    TestWindowIdentityAndShortcutParsing();
+    Console.WriteLine("PASS: press-time window/control identity and shortcut validation");
+    await TestDesktopWorkerAsync();
+    Console.WriteLine("PASS: serialized desktop STA, timeout cancellation and late-call recovery");
     TestVisualStudioProjectTargets();
     Console.WriteLine("PASS: solution-specific project actions, relative paths, build arguments and mutation guard");
     await TestUnifiedCloseOthersAsync();
@@ -170,7 +174,7 @@ static async Task TestUnifiedCloseOthersAsync()
         throw new InvalidOperationException("Universal action incorrectly requires a solution or uses old UUID.");
 
     // Sticky profile must not close anything when another app is actually foreground.
-    foreground.Window = new ForegroundWindowInfo("explorer", "Desktop");
+    foreground.Window = FakeWindow("explorer", "Desktop", 1000);
     var result = await operation.ExecuteAsync(context);
     if (result.Success || vsAction.Calls != 0 || ssmsAction.Calls != 0)
         throw new InvalidOperationException("Closed tabs in a stale/background IDE.");
@@ -178,12 +182,12 @@ static async Task TestUnifiedCloseOthersAsync()
     if (state.Status != DeckStatus.Unavailable)
         throw new InvalidOperationException("Out-of-focus state should be unavailable.");
 
-    foreground.Window = new ForegroundWindowInfo("ssms", "Query Editor");
+    foreground.Window = FakeWindow("ssms", "Query Editor", 2000);
     result = await operation.ExecuteAsync(context);
     if (!result.Success || ssmsAction.Calls != 1 || vsAction.Calls != 0 || visualStudio.Lookups != 0)
         throw new InvalidOperationException("SSMS did not dispatch exclusively to its guarded shortcut.");
 
-    foreground.Window = new ForegroundWindowInfo("devenv", "Visual Studio");
+    foreground.Window = FakeWindow("devenv", "Visual Studio", 1234);
     visualStudio.Focused = new VisualStudioSolutionInstance(
         Path.Combine(Environment.CurrentDirectory, "Test.sln"), 1234, new IntPtr(4));
     result = await operation.ExecuteAsync(context);
@@ -192,6 +196,11 @@ static async Task TestUnifiedCloseOthersAsync()
         vsAction.Last.Developer.SolutionName != "Test" || visualStudio.Lookups != 1)
         throw new InvalidOperationException("Visual Studio did not use the focused PID and solution.");
 
+    // Do not redirect a captured SSMS press to a newly focused VS window.
+    var stale = context with { ForegroundCaptured = true, ForegroundWindow = FakeWindow("ssms", "Query Editor", 2000) };
+    result = await operation.ExecuteAsync(stale);
+    if (result.Success || vsAction.Calls != 1 || ssmsAction.Calls != 1)
+        throw new InvalidOperationException("A press targeting an older window was redirected.");
     // A focus match without a saved solution must not fall back to stale context.
     visualStudio.Focused = null;
     result = await operation.ExecuteAsync(context);
@@ -209,13 +218,15 @@ static void TestActionCoordinator()
         throw new InvalidOperationException("Two project-changing actions ran simultaneously.");
     var read = coordinator.TryBegin("key-2", "com.chris7197.devdeck.latesterrorlog")
         ?? throw new InvalidOperationException("Independent log action was unnecessarily blocked by Git.");
-    using var read2 = coordinator.TryBegin("key-3", "com.chris7197.devdeck.investigate")
-        ?? throw new InvalidOperationException("Third independent slot failed.");
-    if (coordinator.TryBegin("key-4", "com.chris7197.devdeck.lasterror") is not null)
+    if (coordinator.TryBegin("key-investigate", "com.chris7197.devdeck.investigate") is not null)
+        throw new InvalidOperationException("An action that may navigate to the IDE overlapped Git/SaveAll.");
+    using var read2 = coordinator.TryBegin("key-3", "com.chris7197.devdeck.dbflight")
+        ?? throw new InvalidOperationException("Independent database capture was unnecessarily blocked.");
+    if (coordinator.TryBegin("key-4", "com.chris7197.devdeck.perfmon.toggle") is not null)
         throw new InvalidOperationException("MaxConcurrentActions limit was ignored.");
     read.Dispose();
     read.Dispose(); // must be idempotent
-    using var other = coordinator.TryBegin("key-4", "com.chris7197.devdeck.lasterror")
+    using var other = coordinator.TryBegin("key-4", "com.chris7197.devdeck.perfmon.toggle")
         ?? throw new InvalidOperationException("Action lease was not released.");
     sync.Dispose();
     // Closing tabs is an exclusive UI mutation, not a read-only action.
@@ -226,6 +237,86 @@ static void TestActionCoordinator()
     close.Dispose();
     using var migration = coordinator.TryBegin("key-1", "com.chris7197.devdeck.newmigration")
         ?? throw new InvalidOperationException("Mutation lock was not released.");
+
+    var desktop = new DevDeckActionCoordinator(4);
+    using var format = desktop.TryBegin("format", FormatSqlOperation.ActionId)
+        ?? throw new InvalidOperationException("SQL formatting reservation not acquired.");
+    if (desktop.TryBegin("query", "com.chris7197.devdeck.ssms.execute") is not null ||
+        desktop.TryBegin("close", CloseOtherTabsOperation.ActionId) is not null ||
+        desktop.TryBegin("clipboard", "com.chris7197.devdeck.investigate") is not null ||
+        desktop.TryBegin("inspect", SqlObjectInspectionOperation.ScriptActionId) is not null)
+        throw new InvalidOperationException("Editor, keyboard or clipboard operations overlapped Format SQL.");
+    using var capture = desktop.TryBegin("metadata", "com.chris7197.devdeck.dbflight")
+        ?? throw new InvalidOperationException("Independent database operation was blocked.");
+    format.Dispose();
+    using var keys = desktop.TryBegin("query", "com.chris7197.devdeck.ssms.execute")
+        ?? throw new InvalidOperationException("Keyboard lease not released.");
+}
+
+static ForegroundWindowInfo FakeWindow(string process, string title, uint pid) => new(process, title)
+{
+    WindowHandle = (IntPtr)4, FocusHandle = (IntPtr)5, ProcessId = pid,
+    ThreadId = 6, ProcessStartTicks = 7
+};
+
+static void TestWindowIdentityAndShortcutParsing()
+{
+    var press = FakeWindow("ssms", "original.sql", 1234);
+    if (!EditorWindowGuard.SameTarget(press, press with { }) ||
+        EditorWindowGuard.SameTarget(press, press with { WindowHandle = (IntPtr)9 }) ||
+        EditorWindowGuard.SameTarget(press, press with { ProcessId = 4321 }) ||
+        EditorWindowGuard.SameTarget(press, press with { ProcessStartTicks = 99 }) ||
+        EditorWindowGuard.SameTarget(press, press with { FocusHandle = (IntPtr)10 }) ||
+        EditorWindowGuard.SameTarget(press, press with { Title = "other.sql" }) ||
+        EditorWindowGuard.SameTarget(press, press with { IsMenuOrMoveActive = true }) ||
+        EditorWindowGuard.SameTarget(new ForegroundWindowInfo("ssms", "original.sql"), press))
+        throw new InvalidOperationException("Window identity comparison accepted a stale/unverified target.");
+    if (!EditorWindowGuard.SameTarget(press, press with { FocusHandle = (IntPtr)9 }, sameFocus: false))
+        throw new InvalidOperationException("Explicit focus-change allowance failed.");
+    if (!KeyboardInputService.ParseShortcut("CTRL+ALT+SHIFT+W").SequenceEqual(new ushort[] { 0x11, 0x12, 0x10, 0x57 }) ||
+        !KeyboardInputService.ParseShortcut("F5").SequenceEqual(new ushort[] { 0x74 }))
+        throw new InvalidOperationException("Shortcut mapping changed.");
+    foreach (string invalid in new[] { "", "CTRL", "CTRL++W", "CTRL+CTRL+W", "W+CTRL", "R+W", "UNKNOWN" })
+    {
+        try { KeyboardInputService.ParseShortcut(invalid); throw new Exception("Invalid shortcut accepted: " + invalid); }
+        catch (ArgumentException) { }
+    }
+}
+
+static async Task TestDesktopWorkerAsync()
+{
+    using var entered = new ManualResetEventSlim(false);
+    using var release = new ManualResetEventSlim(false);
+    int lateMutations = 0;
+    Task<int> stalled = DesktopAutomationWorker.RunAsync(ct =>
+    {
+        if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException("Desktop automation did not run on STA.");
+        entered.Set();
+        release.Wait(TimeSpan.FromSeconds(5));
+        ct.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref lateMutations);
+        return 42;
+    }, timeout: TimeSpan.FromMilliseconds(300));
+    if (!entered.Wait(TimeSpan.FromSeconds(2))) throw new InvalidOperationException("Desktop worker did not start.");
+    try
+    {
+        try { await stalled; throw new Exception("Expected a desktop timeout."); }
+        catch (TimeoutException) { }
+        if (!DesktopAutomationWorker.IsBusy)
+            throw new InvalidOperationException("Desktop reservation released before old worker returned.");
+        try
+        {
+            await DesktopAutomationWorker.RunAsync(_ => 1);
+            throw new Exception("Overlapping desktop worker accepted.");
+        }
+        catch (InvalidOperationException) { }
+    }
+    finally { release.Set(); }
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    while (DesktopAutomationWorker.IsBusy) await Task.Delay(20, limit.Token);
+    if (lateMutations != 0 || await DesktopAutomationWorker.RunAsync(_ => 123, limit.Token) != 123)
+        throw new InvalidOperationException("Timed-out desktop request issued a late mutation or failed to recover.");
 }
 
 static void TestAtomicProjectUpdates()
@@ -417,10 +508,13 @@ static async Task TestComDispatcherAsync()
     using (var entered = new ManualResetEventSlim(false))
     using (var release = new ManualResetEventSlim(false))
     {
+        int lateCommands = 0;
         Task<int> blocked = dispatcher.InvokeAsync(() =>
         {
             entered.Set();
             release.Wait(TimeSpan.FromSeconds(3));
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
+            Interlocked.Increment(ref lateCommands);
             return 99;
         }, mayModifyVisualStudio: true);
         if (!entered.Wait(TimeSpan.FromSeconds(2))) throw new InvalidOperationException("Worker did not start.");
@@ -441,8 +535,8 @@ static async Task TestComDispatcherAsync()
         // A timed-out modifying request must NOT be retried, but once the original
         // callback really returns, the *same* STA worker must become available again.
         int resumed = await WaitForComRecoveryAsync(dispatcher);
-        if (resumed != 123)
-            throw new InvalidOperationException("STA did not recover after a late COM return.");
+        if (resumed != 123 || lateCommands != 0)
+            throw new InvalidOperationException("STA did not recover or permitted a late command after timeout.");
     }
 
     using (var dispatcher = new VisualStudioComDispatcher(3,

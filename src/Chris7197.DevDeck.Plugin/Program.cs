@@ -52,14 +52,16 @@ internal static class Program
                 if (lifetime.IsCancellationRequested) return;
                 // Refresh at press-time so even a window switch between 10s status polls
                 // dispatches the action currently shown for the foreground application.
-                runtime.Profiles.Refresh();
+                ForegroundWindowInfo? pressWindow = new WindowsForegroundWindowReader().Read();
+                runtime.Profiles.Refresh(pressWindow);
                 IDevDeckOperation? operation = runtime.ResolveProfileAction(keyEvent.Action);
                 if (operation is null)
                 {
                     log.WriteTrace($"Controller key press ignored: no operation resolved for action={keyEvent.Action}.");
                     return;
                 }
-                log.WriteTrace($"Controller key press: action={operation.PluginActionId}.");
+                DeckActionSettings? options = statusMonitor.SettingsFor(keyEvent.Context);
+                log.WriteTrace($"Controller key press: action={operation.PluginActionId}, target={EditorWindowGuard.Describe(pressWindow)}.");
                 IDisposable? lease = actions.TryBegin(keyEvent.Context, operation.PluginActionId);
                 if (lease is null)
                 {
@@ -69,12 +71,13 @@ internal static class Program
                 }
                 statusMonitor.SetBusy(keyEvent.Context, true);
                 // Do not block the WebSocket receive loop during long Git commands.
-                Task work = ExecuteActionAsync(operation, keyEvent, lease);
+                Task work = ExecuteActionAsync(operation, keyEvent, lease, pressWindow, options);
                 lock (ongoing) ongoing.Add(work);
                 lock (ongoing) ongoing.RemoveAll(t => t.IsCompleted);
             };
 
-            async Task ExecuteActionAsync(IDevDeckOperation operation, StreamDockKeyEvent keyEvent, IDisposable lease)
+            async Task ExecuteActionAsync(IDevDeckOperation operation, StreamDockKeyEvent keyEvent, IDisposable lease,
+                ForegroundWindowInfo? pressWindow, DeckActionSettings? options)
             {
                 string traceId = Guid.NewGuid().ToString("N")[..8];
                 var clock = Stopwatch.StartNew();
@@ -84,12 +87,11 @@ internal static class Program
                 {
                     await deck.SetImageAsync(keyEvent.Context, DevDeckButtonRenderer.RenderDataUrl(
                         new DevDeckButtonState(operation.Name, "Working...", DeckStatus.Busy, IconName: operation.IconName)));
-                    DeckActionSettings? options = statusMonitor.SettingsFor(keyEvent.Context);
                     bool needsSolution = operation.RequiresSolutionFor(options);
                     log.WriteTrace($"Action[{traceId}] context required={needsSolution}.");
                     DeveloperContext? selectedContext = needsSolution
                         ? await runtime.SolutionSelector.ResolveAsync(operation.Name, operation.SaveAllBeforeExecute,
-                            lifetime.Token)
+                            lifetime.Token, pressWindow, invocationCaptured: true)
                         : activeContext.Last;
                     // Escape cancels before any operation begins, including Git or migrations.
                     if (selectedContext is null && needsSolution)
@@ -106,7 +108,11 @@ internal static class Program
                         stage => deck.SetImageAsync(keyEvent.Context, DevDeckButtonRenderer.RenderDataUrl(
                             new DevDeckButtonState(operation.Name, stage.Replace('\n', ' '), DeckStatus.Busy, IconName: operation.IconName))),
                         CancellationToken: lifetime.Token,
-                        ActionSettings: options));
+                        ActionSettings: options)
+                    {
+                        ForegroundCaptured = true,
+                        ForegroundWindow = pressWindow
+                    });
                     log.WriteTrace($"Action[{traceId}] result success={result.Success} cancelled={result.Cancelled} " +
                         $"durationMs={clock.ElapsedMilliseconds}.");
                     if (result.Cancelled) log.Write($"{operation.Name.Replace('\n', ' ')}: Cancelled");

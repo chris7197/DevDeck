@@ -46,14 +46,22 @@ public sealed class CloseOtherTabsOperation(
     public async Task<DevDeckOperationResult> ExecuteAsync(DevDeckOperationContext context)
     {
         // Never use the last remembered profile to choose a destructive operation.
-        switch (GetForegroundTarget(foreground.Read()))
+        // The runtime injects its window reader; captured controller/simulator
+        // snapshots cannot silently fall back to its remembered profile.
+        ForegroundWindowInfo? target = context.ForegroundCaptured ? context.ForegroundWindow : foreground.Read();
+        bool StillCurrent() => EditorWindowGuard.SameTarget(target, foreground.Read());
+        if (target is null || !StillCurrent())
+            return new(false, "The intended editor lost focus. No tabs were closed.");
+        // Both the VS command and SSMS shortcut keep the original captured identity.
+        context = context with { ForegroundCaptured = true, ForegroundWindow = target };
+        switch (GetForegroundTarget(target))
         {
             case CloseTabsTarget.VisualStudio:
             {
                 // Snapshot focus *before* any COM queueing or prompt can change it.
                 VisualStudioSolutionInstance? selected =
                     await visualStudio.GetFocusedSolutionAsync(context.CancellationToken);
-                if (selected is null)
+                if (selected is null || selected.ProcessId != target.ProcessId || !StillCurrent())
                     return new(false, "Focus a Visual Studio window with a saved solution and an active document.");
 
                 string path = Path.GetFullPath(selected.SolutionPath);

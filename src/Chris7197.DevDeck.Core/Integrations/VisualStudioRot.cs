@@ -14,7 +14,7 @@ namespace chris7197.DevDeck.Core;
 /// </summary>
 internal static class VisualStudioRot
 {
-    internal static bool Visit(Func<dynamic, uint, IntPtr, string, bool> visitor)
+    internal static bool Visit(Func<dynamic, uint, IntPtr, string, bool> visitor, uint? targetProcessId = null)
     {
         ArgumentNullException.ThrowIfNull(visitor);
         IRunningObjectTable? rot = null;
@@ -47,12 +47,15 @@ internal static class VisualStudioRot
                     // The DTE moniker normally ends in :<pid>. Before making a potentially
                     // blocking DTE call, reject obvious stale processes if a PID is present.
                     uint? hintedPid = ProcessIdInMoniker(name);
-                    if (hintedPid is uint knownPid && !IsLiveVisualStudio(knownPid)) continue;
+                    if (hintedPid is uint knownPid &&
+                        ((targetProcessId is uint targetPid && knownPid != targetPid) || !IsLiveVisualStudio(knownPid)))
+                        continue;
 
                     object? automation = null;
                     try
                     {
                         try { rot.GetObject(moniker, out automation); }
+                        catch (COMException ex) when (targetProcessId is not null && hintedPid == targetProcessId && IsTransientBusy(ex)) { throw; }
                         catch (COMException) { continue; }
                         if (automation is null) continue;
                         dynamic dte = automation;
@@ -65,11 +68,12 @@ internal static class VisualStudioRot
                             if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) continue;
                             GetWindowThreadProcessId(hwnd, out pid);
                             if (pid == 0 || (hintedPid is uint hinted && hinted != pid) ||
-                                !IsLiveVisualStudio(pid)) continue;
+                                (targetProcessId is uint requiredPid && pid != requiredPid) || !IsLiveVisualStudio(pid)) continue;
                             solutionPath = (string)dte.Solution.FullName;
                             if (string.IsNullOrWhiteSpace(solutionPath) || !File.Exists(solutionPath)) continue;
                             solutionPath = Path.GetFullPath(solutionPath);
                         }
+                        catch (COMException ex) when (targetProcessId is not null && hintedPid == targetProcessId && IsTransientBusy(ex)) { throw; }
                         catch (Exception ex) when (ex is COMException or InvalidCastException or
                             NullReferenceException or ArgumentException or
                             Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
@@ -80,6 +84,7 @@ internal static class VisualStudioRot
 
                         // Do NOT swallow COM exceptions from a modifying visitor. A SaveAll or
                         // AddFromFile may already have partly run; the caller must see failure.
+                        VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                         if (visitor(dte, pid, hwnd, solutionPath)) return true;
                     }
                     finally { ReleaseComObject(automation); }
@@ -95,6 +100,9 @@ internal static class VisualStudioRot
             ReleaseComObject(rot);
         }
     }
+
+    private static bool IsTransientBusy(COMException ex) =>
+        ex.HResult == unchecked((int)0x80010001) || ex.HResult == unchecked((int)0x8001010A);
 
     internal static bool IsLiveVisualStudio(uint pid)
     {

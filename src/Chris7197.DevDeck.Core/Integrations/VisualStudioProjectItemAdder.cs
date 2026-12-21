@@ -56,6 +56,7 @@ public sealed class VisualStudioProjectItemAdder(VisualStudioComDispatcher? disp
             log.Write($"Adding {sourceFile} to {projectFile}");
             try
             {
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 project.ProjectItems.AddFromFile(sourceFile);
                 project.Save(projectFile);
                 return true;

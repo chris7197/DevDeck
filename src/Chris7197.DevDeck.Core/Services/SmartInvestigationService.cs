@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
 
 namespace chris7197.DevDeck.Core;
 
@@ -33,18 +32,10 @@ public sealed class SmartInvestigationService(GitProcess git, DeckSettings? sett
         return InvestigationKind.Unrecognised;
     }
 
-    public static Task<string> ReadClipboardAsync()
-    {
-        var promise = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            try { promise.SetResult(Clipboard.ContainsText() ? Clipboard.GetText(TextDataFormat.UnicodeText) : ""); }
-            catch (Exception error) { promise.SetException(error); }
-        }) { IsBackground = true, Name = "DevDeck clipboard STA" };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return promise.Task;
-    }
+    public static Task<string> ReadClipboardAsync() => ReadClipboardAsync(CancellationToken.None);
+
+    public static Task<string> ReadClipboardAsync(CancellationToken cancellationToken) =>
+        ClipboardAutomation.ReadTextAsync(cancellationToken);
 
     public async Task<InvestigationResult> InvestigateAsync(string text, DeveloperContext context, bool openReport,
         CancellationToken cancellationToken = default, InvestigationKind? selectedKind = null)

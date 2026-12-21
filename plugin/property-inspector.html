@@ -25,8 +25,8 @@ fieldset { border:0; padding:0; margin:0; } select { width:100%; background:#181
   <small>Smart Investigate reads the clipboard only when pressed. It searches the active/last Visual Studio solution locally. It never posts clipboard text to the cloud.</small>
 </div>
 <div id="dbflight" class="hidden">
-  <label for="DbTarget">DB Flight target name (optional override)</label><input id="DbTarget" placeholder="Leave blank to use active solution">
-  <small>Leave blank to resolve the active/last Visual Studio solution using DbFlightRecorderConfigMappings in settings.json. Set a name to override with an existing DbFlightRecorderTargets entry. Connection-string passwords are never displayed.</small>
+  <label for="DbTarget">Database target name</label><input id="DbTarget" placeholder="Leave blank to use active solution">
+  <small>Use an existing DbFlightRecorderTargets name. For Script DB Object and Find DB Dependencies, a blank target uses the focused Visual Studio solution's DbFlightRecorderConfigMappings rule; in SSMS a named target is mandatory (it is not automatically taken from the active query connection). DB Flight can also use its existing active/last solution mapping. Connection-string passwords are never displayed.</small>
 </div>
 <div id="vscode" class="hidden">
   <label><input id="FocusChat" class="checkbox" type="checkbox"> Focus Copilot Chat (Ctrl+Alt+I)</label>
@@ -163,7 +163,7 @@ fieldset { border:0; padding:0; margin:0; } select { width:100%; background:#181
     } catch (_) { saved={}; }
     target = action.endsWith('openprojectfile') ? 'projectfile' : action.endsWith('runproject') ? 'runproject' : action.endsWith('teamschannel') ? 'teams' :
         action.endsWith('opensolution') ? 'solution' :
-        action.endsWith('openvscode') ? 'vscode' : action.endsWith('sql.format') ? 'sql' : action.endsWith('dbflight') ? 'dbflight' : action.endsWith('investigate') ? 'investigate' : 'slot';
+        action.endsWith('openvscode') ? 'vscode' : action.endsWith('sql.format') ? 'sql' : (action.endsWith('dbflight') || action.endsWith('sql.scriptobject') || action.endsWith('sql.dependencies')) ? 'dbflight' : action.endsWith('investigate') ? 'investigate' : 'slot';
     get(target).classList.remove('hidden');
     // Slot actions can use either Teams or Solution fields if desired.
     if(target==='slot') { get('teams').classList.remove('hidden'); get('solution').classList.remove('hidden'); get('vscode').classList.remove('hidden'); get('dbflight').classList.remove('hidden'); get('sql').classList.remove('hidden'); get('projectfile').classList.remove('hidden'); get('runproject').classList.remove('hidden'); }

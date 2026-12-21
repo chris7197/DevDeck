@@ -29,13 +29,22 @@ public static class VsCodeLauncher
         for (int attempt = 0; attempt < 35; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (WindowActivator.IsForegroundProcess("Code"))
+            ForegroundWindowInfo? target = new WindowsForegroundWindowReader().Read();
+            if (target is not null && target.ProcessName.Equals("Code", StringComparison.OrdinalIgnoreCase))
             {
-                WindowActivator.FocusChatShortcut();
-                await Task.Delay(300, cancellationToken);
-                if (!WindowActivator.IsForegroundProcess("Code")) return false;
-                WindowActivator.FocusChatInputShortcut();
-                return true;
+                try
+                {
+                    KeyboardInputService.SendShortcut(target, "CTRL+ALT+I", cancellationToken);
+                    await Task.Delay(300, cancellationToken);
+                    // Opening chat can change the focused control. Its window and process
+                    // must still be the same; capture the new actual focus for the next chord.
+                    ForegroundWindowInfo? current = new WindowsForegroundWindowReader().Read();
+                    if (current is null || !EditorWindowGuard.SameTarget(target, current, sameFocus: false, sameTitle: false))
+                        return false;
+                    KeyboardInputService.SendShortcut(current, "CTRL+DOWN", cancellationToken);
+                    return true;
+                }
+                catch (InvalidOperationException) { return false; }
             }
             // A newly opened window may take a few seconds before it is ready.
             await Task.Delay(200, cancellationToken);

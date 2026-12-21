@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace chris7197.DevDeck.Core;
@@ -7,43 +6,44 @@ public static class WindowActivator
 {
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extraInfo);
 
-    public static bool Activate(IntPtr hwnd)
+    public static bool Activate(IntPtr hwnd) => Activate(hwnd, null);
+
+    public static bool Activate(IntPtr hwnd, string? expectedProcessName)
     {
-        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
-        ShowWindow(hwnd, 9); // SW_RESTORE
-        if (!IsWindow(hwnd)) return false; // can close between check and restore
+        var windowReader = new WindowsForegroundWindowReader();
+        ForegroundWindowInfo? target = windowReader.ReadWindow(hwnd);
+        if (target is null || (expectedProcessName is not null &&
+            !target.ProcessName.Equals(expectedProcessName, StringComparison.OrdinalIgnoreCase))) return false;
+        // Do not un-maximise an already visible/maximised Visual Studio window.
+        if (IsIconic(hwnd)) ShowWindow(hwnd, 9); // SW_RESTORE
+        if (!EditorWindowGuard.SameTarget(target, windowReader.ReadWindow(hwnd), false, false))
+            return false;
         SetForegroundWindow(hwnd);
-        return IsWindow(hwnd) && GetForegroundWindow() == hwnd;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            if (EditorWindowGuard.StillForeground(target, sameFocus: false, sameTitle: false)) return true;
+            Thread.Sleep(40);
+        }
+        // Foreground restrictions are intentional. Never work around them using
+        // Alt-key injection, AttachThreadInput, or repeated forced activation.
+        return false;
     }
 
-    public static bool IsForegroundProcess(string processName)
-    {
-        IntPtr hwnd = GetForegroundWindow();
-        if (hwnd == IntPtr.Zero) return false;
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        try { using var p = Process.GetProcessById(checked((int)pid));
-            return p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase); }
-        catch (ArgumentException) { return false; }
-    }
+    public static bool IsForegroundProcess(string processName) =>
+        string.Equals(new WindowsForegroundWindowReader().Read()?.ProcessName, processName, StringComparison.OrdinalIgnoreCase);
 
-    public static void FocusChatShortcut()
-    {
-        // VS Code default: Ctrl+Alt+I (workbench.action.chat.open).
-        foreach (byte key in new byte[] { 0x11, 0x12, 0x49 }) keybd_event(key, 0, 0, UIntPtr.Zero);
-        foreach (byte key in new byte[] { 0x49, 0x12, 0x11 }) keybd_event(key, 0, 2, UIntPtr.Zero);
-    }
+    // Retain the existing public helpers for callers; all input now uses the shared path.
+    public static void FocusChatShortcut() => SendToCode("CTRL+ALT+I");
+    public static void FocusChatInputShortcut() => SendToCode("CTRL+DOWN");
 
-    public static void FocusChatInputShortcut()
+    private static void SendToCode(string shortcut)
     {
-        // Ctrl+Down is bound to workbench.action.chat.focusInput while chat has focus.
-        keybd_event(0x11, 0, 0, UIntPtr.Zero);
-        keybd_event(0x28, 0, 0, UIntPtr.Zero);
-        keybd_event(0x28, 0, 2, UIntPtr.Zero);
-        keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        ForegroundWindowInfo? window = new WindowsForegroundWindowReader().Read();
+        if (window is null || !window.ProcessName.Equals("Code", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("VS Code is not foreground. No keys were sent.");
+        KeyboardInputService.SendShortcut(window, shortcut);
     }
 }

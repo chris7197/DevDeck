@@ -43,7 +43,7 @@ public sealed class DevDeckStatusService(DeckSettings settings, GitProcess git,
         DeveloperContext? context, DeckActionSettings? instanceSettings, CancellationToken cancellationToken = default)
     {
         if (action is TeamsChannelOperation or OpenSolutionOperation or OpenInVsCodeOperation or DbFlightRecorderOperation
-            or OpenProjectFileOperation or RunProjectOperation)
+            or OpenProjectFileOperation or RunProjectOperation or SqlObjectInspectionOperation)
         {
             try { return await action.GetConfiguredStateAsync(context, instanceSettings, cancellationToken); }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

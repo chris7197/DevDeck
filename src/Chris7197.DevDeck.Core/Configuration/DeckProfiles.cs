@@ -4,7 +4,15 @@ using System.Runtime.InteropServices;
 namespace chris7197.DevDeck.Core;
 
 /// <summary>A foreground window snapshot. ProcessName is without the .exe suffix.</summary>
-public sealed record ForegroundWindowInfo(string ProcessName, string Title);
+public sealed record ForegroundWindowInfo(string ProcessName, string Title)
+{
+    public IntPtr WindowHandle { get; init; }
+    public uint ProcessId { get; init; }
+    public uint ThreadId { get; init; }
+    public IntPtr FocusHandle { get; init; }
+    public long ProcessStartTicks { get; init; }
+    public bool IsMenuOrMoveActive { get; init; }
+}
 
 public interface IForegroundWindowReader
 {
@@ -15,19 +23,36 @@ public sealed class WindowsForegroundWindowReader : IForegroundWindowReader
 {
     public ForegroundWindowInfo? Read()
     {
-        return ReadWindow(GetForegroundWindow());
+        IntPtr hwnd = GetForegroundWindow();
+        ForegroundWindowInfo? info = ReadWindow(hwnd);
+        // Focus might switch while collecting process/window metadata.
+        return hwnd == GetForegroundWindow() ? info : null;
     }
 
     /// <summary>Inspect the window from a foreground-change event, even after focus has moved.</summary>
     public ForegroundWindowInfo? ReadWindow(IntPtr window)
     {
         if (window == IntPtr.Zero) return null;
-        GetWindowThreadProcessId(window, out uint pid);
-        if (pid == 0) return null;
+        uint threadId = GetWindowThreadProcessId(window, out uint pid);
+        if (pid == 0 || threadId == 0) return null;
         try
         {
             using var process = Process.GetProcessById(checked((int)pid));
-            return new ForegroundWindowInfo(process.ProcessName, GetWindowTitle(window));
+            long start = 0;
+            try { start = process.StartTime.ToUniversalTime().Ticks; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+            var gui = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+            bool guiAvailable = GetGUIThreadInfo(threadId, ref gui);
+            IntPtr focus = guiAvailable ? gui.Focus : IntPtr.Zero;
+            // Revalidate the window identity after all native calls.
+            if (GetWindowThreadProcessId(window, out uint currentPid) != threadId || currentPid != pid || process.HasExited)
+                return null;
+            return new ForegroundWindowInfo(process.ProcessName, GetWindowTitle(window))
+            {
+                WindowHandle = window, ProcessId = pid, ThreadId = threadId,
+                ProcessStartTicks = start, FocusHandle = focus,
+                IsMenuOrMoveActive = guiAvailable && (gui.Flags & 0x1E) != 0
+            };
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -43,6 +68,17 @@ public sealed class WindowsForegroundWindowReader : IForegroundWindowReader
         return GetWindowText(window, text, text.Capacity) > 0 ? text.ToString() : "";
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder title, int maxCount);
@@ -102,9 +138,10 @@ public sealed class DevDeckProfiles(DeckSettings settings, IForegroundWindowRead
         return "Default";
     }
 
-    public string Refresh()
+    public string Refresh() => Refresh(windowReader.Read());
+
+    public string Refresh(ForegroundWindowInfo? foreground)
     {
-        ForegroundWindowInfo? foreground = windowReader.Read();
         lock (_sync)
         {
             if (_manualProfile is not null) return _manualProfile;

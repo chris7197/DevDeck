@@ -595,6 +595,52 @@
       "PropertyInspectorPath": "property-inspector.html"
     },
     {
+      "UUID": "com.chris7197.devdeck.sql.scriptobject",
+      "Icon": "images/sql-script-object-action.png",
+      "Name": "Script Database Object",
+      "Tooltip": "Read the stored definition of the SQL object at the caret or selected name. Opens a local SQL file; never executes it.",
+      "States": [
+        {
+          "Image": "images/sql-script-object-key.png",
+          "Title": "Script DB Object",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
+      "UUID": "com.chris7197.devdeck.sql.dependencies",
+      "Icon": "images/sql-dependencies-action.png",
+      "Name": "Find Database Dependencies",
+      "Tooltip": "Find direct incoming and outgoing catalog dependencies for the object at the caret or selected name. Opens a local report.",
+      "States": [
+        {
+          "Image": "images/sql-dependencies-key.png",
+          "Title": "DB Dependencies",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
       "UUID": "com.chris7197.devdeck.closeothers",
       "Icon": "images/close-others-action.png",
       "Name": "Close Other Tabs (VS / SSMS)",

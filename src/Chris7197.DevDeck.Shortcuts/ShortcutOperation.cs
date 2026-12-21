@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using chris7197.DevDeck.Core;
 
 namespace chris7197.DevDeck.Shortcuts;
@@ -43,25 +42,20 @@ public sealed class ShortcutOperation(
 
     public static void ValidateShortcut(string shortcut)
     {
-        if (string.IsNullOrWhiteSpace(shortcut)) throw new ArgumentException("Shortcut cannot be blank.");
-        string[] tokens = shortcut.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0 || tokens.Length > 4) throw new ArgumentException("Invalid shortcut length.");
-        foreach (string token in tokens) _ = KeyCode(token);
-        if (tokens.Distinct(StringComparer.OrdinalIgnoreCase).Count() != tokens.Length)
-            throw new ArgumentException("Duplicate shortcut key.");
+        _ = KeyboardInputService.ParseShortcut(shortcut);
     }
 
     public Task<DevDeckOperationResult> ExecuteAsync(DevDeckOperationContext context)
     {
-        ForegroundWindowInfo? window = foreground.Read();
+        ForegroundWindowInfo? window = EditorWindowGuard.InvocationWindow(context);
         if (window is null || !string.Equals(profiles.DetectProfile(window), requiredProfile, StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new DevDeckOperationResult(false,
                 $"Focus a {requiredProfile} window before using {Name}. No keys were sent."));
         try
         {
             string configured = ShortcutFor(context.ActionSettings);
-            SendKeys(configured);
-            return Task.FromResult(new DevDeckOperationResult(true, $"Sent {configured} to {window.ProcessName}: {window.Title}"));
+            KeyboardInputService.SendShortcut(window, configured, context.CancellationToken);
+            return Task.FromResult(new DevDeckOperationResult(true, $"Sent {configured} to {window.ProcessName} (application execution not verified)."));
         }
         catch (Exception ex)
         {
@@ -69,30 +63,4 @@ public sealed class ShortcutOperation(
         }
     }
 
-    private static void SendKeys(string shortcut)
-    {
-        // Small, explicit vocabulary rather than executing arbitrary shell commands from settings.
-        string[] tokens = shortcut.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var keys = tokens.Select(KeyCode).ToArray();
-        if (keys.Length == 0) throw new ArgumentException("Empty shortcut.");
-        foreach (byte key in keys) keybd_event(key, 0, 0, UIntPtr.Zero);
-        for (int index = keys.Length - 1; index >= 0; index--)
-            keybd_event(keys[index], 0, 2, UIntPtr.Zero);
-    }
-
-    private static byte KeyCode(string token) => token.ToUpperInvariant() switch
-    {
-        "CTRL" => 0x11,
-        "SHIFT" => 0x10,
-        "ALT" => 0x12,
-        "F5" => 0x74,
-        "F12" => 0x7B,
-        "N" => 0x4E,
-        "M" => 0x4D,
-        "R" => 0x52,
-        _ => throw new ArgumentException($"Unsupported shortcut key '{token}'.")
-    };
-
-    [DllImport("user32.dll")]
-    private static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
 }

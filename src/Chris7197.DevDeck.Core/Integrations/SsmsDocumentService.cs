@@ -46,7 +46,12 @@ internal static class SsmsDocumentService
                     pattern is TextPattern textPattern)
                 {
                     TextPatternRange range = textPattern.DocumentRange;
-                    string text = range.GetText(-1);
+                    string text = range.GetText(chris7197SqlFormatter.MaxSqlCharacters + 1);
+                    if (text.Length > chris7197SqlFormatter.MaxSqlCharacters)
+                    {
+                        reason = "The SSMS query exceeds the automation text limit.";
+                        return false;
+                    }
                     snapshot = new SsmsDocumentSnapshot(element, textPattern, range, text);
                     reason = $"UI Automation TextPattern captured {text.Length} characters from the focused editor.";
                     return true;
@@ -84,7 +89,12 @@ internal static class SsmsDocumentService
             if (current.Current.ControlType == ControlType.Window) break;
             string name = current.Current.Name ?? "";
             string className = current.Current.ClassName ?? "";
+            if (ContainsNonEditorHint(name) || ContainsNonEditorHint(className)) return false;
             if (ContainsEditorHint(name) || ContainsEditorHint(className)) return true;
+            // A .sql tab name is adequate only on the actual document provider,
+            // not an arbitrary child/Pane under that tab (results/messages/search).
+            if (depth == 0 && type == ControlType.Document &&
+                name.Contains(".sql", StringComparison.OrdinalIgnoreCase)) return true;
             current = TreeWalker.RawViewWalker.GetParent(current);
         }
         return false;
@@ -94,9 +104,15 @@ internal static class SsmsDocumentService
         text.Contains("Text Editor", StringComparison.OrdinalIgnoreCase) ||
         text.Contains("Query Editor", StringComparison.OrdinalIgnoreCase) ||
         text.Contains("SQLQuery", StringComparison.OrdinalIgnoreCase) ||
-        text.Contains(".sql", StringComparison.OrdinalIgnoreCase) ||
         text.Contains("TextView", StringComparison.OrdinalIgnoreCase) ||
         text.Contains("VsTextEditPane", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ContainsNonEditorHint(string text) =>
+        text.Contains("Object Explorer", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("Results Grid", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("Find and Replace", StringComparison.OrdinalIgnoreCase) ||
+        text.Equals("Messages", StringComparison.OrdinalIgnoreCase) ||
+        text.Equals("Results", StringComparison.OrdinalIgnoreCase);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
@@ -132,7 +148,53 @@ internal sealed class SsmsDocumentSnapshot(
         return false;
     }
 
-    public bool TrySelectWholeDocument(out string reason)
+    public bool TryGetSelectionAndCaret(out string selected, out int offset)
+    {
+        selected = "";
+        offset = -1;
+        try
+        {
+            TextPatternRange[] ranges = pattern.GetSelection();
+            if (ranges.Length != 1 || !StillFocused()) return false;
+            selected = ranges[0].GetText(-1);
+            if (!string.IsNullOrWhiteSpace(selected)) return true;
+
+            // UIA text units are not necessarily UTF-16 offsets. Read the prefix
+            // to the caret and verify it against the exact snapshot instead.
+            TextPatternRange prefix = documentRange.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, ranges[0], TextPatternRangeEndpoint.Start);
+            string beforeCaret = prefix.GetText(-1);
+            if (!Text.StartsWith(beforeCaret, StringComparison.Ordinal)) return false;
+            offset = beforeCaret.Length;
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    public bool IsCurrentText(string expected)
+    {
+        try { return StillFocused() && SameDocumentText(pattern.DocumentRange.GetText(-1), expected); }
+        catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException) { return false; }
+    }
+
+    public bool IsWholeDocumentSelected()
+    {
+        try
+        {
+            if (!StillFocused() || pattern.SupportedTextSelection == SupportedTextSelection.None) return false;
+            TextPatternRange range = pattern.DocumentRange;
+            TextPatternRange[] selected = pattern.GetSelection();
+            return selected.Length == 1 &&
+                selected[0].CompareEndpoints(TextPatternRangeEndpoint.Start, range, TextPatternRangeEndpoint.Start) == 0 &&
+                selected[0].CompareEndpoints(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.End) == 0;
+        }
+        catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException) { return false; }
+    }
+
+    public bool TrySelectWholeDocument(out string reason, CancellationToken token = default)
     {
         reason = "";
         try
@@ -143,19 +205,20 @@ internal sealed class SsmsDocumentSnapshot(
                 return false;
             }
 
+            if (!IsCurrentText(Text))
+            {
+                reason = "The SSMS document changed before selection.";
+                return false;
+            }
             _originalSelection = pattern.GetSelection().Select(range => range.Clone()).ToArray();
-            documentRange.Select();
+            token.ThrowIfCancellationRequested();
+            pattern.DocumentRange.Select();
 
             // SSMS's provider may report its selection a little after Select().
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                TextPatternRange[] selected = pattern.GetSelection();
-                bool isEntireDocument = selected.Length == 1 &&
-                    selected[0].CompareEndpoints(TextPatternRangeEndpoint.Start,
-                        documentRange, TextPatternRangeEndpoint.Start) == 0 &&
-                    selected[0].CompareEndpoints(TextPatternRangeEndpoint.End,
-                        documentRange, TextPatternRangeEndpoint.End) == 0;
-                if (isEntireDocument) return true;
+                token.ThrowIfCancellationRequested();
+                if (IsWholeDocumentSelected()) return true;
                 Thread.Sleep(60);
             }
 
@@ -176,7 +239,7 @@ internal sealed class SsmsDocumentSnapshot(
         try
         {
             // TextPatternRange.Select accepts a zero-length range as a caret position.
-            if (_originalSelection is { Length: > 0 } && StillFocused())
+            if (_originalSelection is { Length: > 0 } && IsWholeDocumentSelected())
                 _originalSelection[0].Select();
         }
         catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)
@@ -194,6 +257,7 @@ internal sealed class SsmsDocumentSnapshot(
             Thread.Sleep(90);
             try
             {
+                if (!StillFocused()) return false;
                 if (SameDocumentText(pattern.DocumentRange.GetText(-1), expected)) return true;
             }
             catch (Exception ex) when (ex is COMException or ElementNotAvailableException or InvalidOperationException)

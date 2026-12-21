@@ -70,6 +70,8 @@ public sealed class DevDeckRuntime
             new FormatCSharpOperation(documents, settings.CSharpFormatting),
             new FormatSqlOperation(foreground, visualStudio, VisualStudioCom,
                 new chris7197SqlFormatter(), settings, log),
+            new SqlObjectInspectionOperation(false, settings, foreground, visualStudio, VisualStudioCom),
+            new SqlObjectInspectionOperation(true, settings, foreground, visualStudio, VisualStudioCom),
             new OpenSolutionOperation(visualStudio),
             new SmartInvestigateOperation(Investigations, navigator, Prompts, settings.SmartInvestigateAmbiguousCodePattern),
             new DbFlightRecorderOperation(FlightRecorder),

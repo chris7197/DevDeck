@@ -16,6 +16,7 @@ public sealed class VisualStudioSourceNavigator(VisualStudioComDispatcher? dispa
                 if (!PathHelper.SamePath(opened, solutionPath)) return false;
                 if (!VisualStudioRot.IsValidWindow(hwnd))
                     throw new InvalidOperationException("The Visual Studio window closed before source navigation.");
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 dte.ItemOperations.OpenFile(sourcePath);
                 dynamic document = dte.ActiveDocument;
                 if (document is null)
@@ -24,6 +25,7 @@ public sealed class VisualStudioSourceNavigator(VisualStudioComDispatcher? dispa
                 if (selection is null)
                     throw new InvalidOperationException("The opened source document has no selection.");
                 selection.MoveToLineAndOffset(Math.Max(1, line), Math.Max(1, offset), false);
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
                 if (VisualStudioRot.IsValidWindow(hwnd)) dte.MainWindow.Activate();
                 return true;
             });

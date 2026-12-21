@@ -7,6 +7,10 @@ public sealed record DevDeckOperationContext(
     CancellationToken CancellationToken = default,
     DeckActionSettings? ActionSettings = null)
 {
+    // Optional init properties preserve the existing constructor and record deconstruction API.
+    public ForegroundWindowInfo? ForegroundWindow { get; init; }
+    public bool ForegroundCaptured { get; init; }
+
     public Task ProgressAsync(string text) => ReportProgress?.Invoke(text) ?? Task.CompletedTask;
 }
 

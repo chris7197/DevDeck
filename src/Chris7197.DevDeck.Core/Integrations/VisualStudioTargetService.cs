@@ -31,6 +31,7 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
         await InInstanceAsync(bound, (dte, hwnd) =>
         {
             if (!File.Exists(filePath)) throw new FileNotFoundException("Configured file no longer exists.", filePath);
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
             if (string.IsNullOrWhiteSpace(editor))
                 dte.ItemOperations.OpenFile(filePath);
             else
@@ -40,7 +41,8 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
                     throw new InvalidOperationException("Invalid Visual Studio editor name.");
                 dte.ExecuteCommand("File.OpenFile", $"\"{filePath}\" /e:\"{editor}\"");
             }
-            WindowActivator.Activate(hwnd);
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
+            WindowActivator.Activate(hwnd, "devenv");
             return true;
         }, ct);
     }
@@ -50,7 +52,11 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
         {
             RequireIdle(dte);
             ProjectNode project = FindProject((object)dte, projectPath);
-            if (saveAll) dte.ExecuteCommand("File.SaveAll");
+            if (saveAll)
+            {
+                VisualStudioComDispatcher.ThrowIfRequestAbandoned();
+                dte.ExecuteCommand("File.SaveAll");
+            }
             // Project may have been reloaded by saving; resolve again rather than using a stale COM reference.
             RequireIdle(dte);
             project = FindProject((object)dte, projectPath);
@@ -68,10 +74,12 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
 
             // Use DTE.Windows instead of DTE2.ToolWindows: ROT exposes the base DTE interface.
             dynamic window = dte.Windows.Item(SolutionExplorerWindow);
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
             window.Activate();
             dynamic hierarchy = window.Object;
             string root = (string)hierarchy.UIHierarchyItems.Item(1).Name;
             dynamic node = hierarchy.GetItem(root + "\\" + project.HierarchyPath);
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
             node.Select(SelectOne);
 
             // The command acts on the IDE selection. Fail closed if the selection is not the exact project.
@@ -80,6 +88,7 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
             RequireSelectedProject(dte, prepared.ProjectPath);
             RequireIdle(dte);
             ct.ThrowIfCancellationRequested();
+            VisualStudioComDispatcher.ThrowIfRequestAbandoned();
             dte.ExecuteCommand(command);
             return true;
         }, ct);
@@ -99,7 +108,7 @@ public sealed class VisualStudioTargetService(VisualStudioLocator locator, Visua
                 ct.ThrowIfCancellationRequested();
                 result = action((object)dte, hwnd);
                 return true;
-            });
+            }, pid);
             if (!found) throw new InvalidOperationException("The selected Visual Studio instance is no longer available.");
             return result;
         }, mayModifyVisualStudio: true, cancellationToken: ct);

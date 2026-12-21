@@ -23,6 +23,10 @@ public sealed class FormatCSharpOperation(VisualStudioDocumentService documents,
     {
         uint pid = context.Developer.VisualStudioProcessId ?? throw new InvalidOperationException(
             "Select a running Visual Studio instance containing the C# file to format.");
+        ForegroundWindowInfo? target = EditorWindowGuard.InvocationWindow(context);
+        bool fromVisualStudio = target is not null && target.ProcessName.Equals("devenv", StringComparison.OrdinalIgnoreCase);
+        if (fromVisualStudio && (target!.ProcessId != pid || !EditorWindowGuard.StillForeground(target)))
+            return new(false, "Visual Studio focus changed before formatting the active C# file.");
         VisualStudioActiveDocument? active = await documents.GetActiveDocumentAsync(pid,
             context.Developer.RequireSolutionPath(), context.CancellationToken);
         if (active is null || !active.FilePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
@@ -48,6 +52,16 @@ public sealed class FormatCSharpOperation(VisualStudioDocumentService documents,
             info.ArgumentList.Add(argument);
         if (settings?.IsEnabled == true) info.ArgumentList.Add("-NoCache");
 
+        // The progress report is asynchronous. Re-read the active saved document before
+        // sending its path to the external formatter.
+        if (fromVisualStudio && !EditorWindowGuard.StillForeground(target))
+            return new(false, "Visual Studio focus changed before CSharpier started.");
+        VisualStudioActiveDocument? current = await documents.GetActiveDocumentAsync(pid,
+            context.Developer.RequireSolutionPath(), context.CancellationToken);
+        if (current is null || !current.IsSaved || !PathHelper.SamePath(current.FilePath, active.FilePath) ||
+            (fromVisualStudio && !EditorWindowGuard.StillForeground(target)))
+            return new(false, "The active C# document changed or contains unsaved changes. Nothing was formatted.");
+        context.CancellationToken.ThrowIfCancellationRequested();
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start PowerShell.");
         Task<string> stdout = process.StandardOutput.ReadToEndAsync(context.CancellationToken);
         Task<string> stderr = process.StandardError.ReadToEndAsync(context.CancellationToken);

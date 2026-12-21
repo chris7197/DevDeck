@@ -270,6 +270,7 @@ public sealed class SimulatorForm : Form
 
     private async Task RunSlotAsync(string keyId, string slotId)
     {
+        ForegroundWindowInfo? pressWindow = new WindowsForegroundWindowReader().Read();
         _runtime.Profiles.Refresh();
         IDevDeckOperation? operation = _runtime.ResolveProfileAction(slotId);
         if (operation is null) return;
@@ -313,7 +314,11 @@ public sealed class SimulatorForm : Form
             DevDeckOperationResult result = await operation.ExecuteAsync(new DevDeckOperationContext(context,
                 stage => Publish(keyId, new DevDeckButtonState(operation.Name,
                     stage.Replace('\n', ' '), DeckStatus.Busy, IconName: operation.IconName)),
-                ActionSettings: options));
+                ActionSettings: options)
+            {
+                ForegroundCaptured = true,
+                ForegroundWindow = pressWindow
+            });
             _info.Text = result.Message;
             if (result.Cancelled) return;
             MessageBox.Show(this, result.Message, result.Success ? "Action complete" : "Action failed", MessageBoxButtons.OK,

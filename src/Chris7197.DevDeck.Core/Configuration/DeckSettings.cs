@@ -18,6 +18,8 @@ public sealed class DeckSettings
     // Key format: "VisualStudio/5" or "Default/2" (1-based slot number).
     public Dictionary<string, DeckActionSettings> ButtonPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool FocusVsCodeChat { get; set; } = true;
+    /// <summary>Optional absolute path to notepad++.exe. Empty uses automatic discovery.</summary>
+    public string? NotepadPlusPlusPath { get; set; }
     // For alphanumeric manufacturing identifiers use, for example, "^[A-Z0-9]{6}$".
     public string SmartInvestigateAmbiguousCodePattern { get; set; } = @"^\d{6}$";
     public string Remote { get; set; } = "origin";

@@ -12,6 +12,9 @@ try
         return 0;
     }
 
+    if (command == "--selftest-sql-inspection" && args.Length == 1)
+        return SqlObjectInspectionSelfTest.Run(runtime);
+
     if (command == "--selftest-solution-selection" && args.Length == 1)
         return await SolutionSelectionSelfTest.RunAsync();
 
@@ -464,6 +467,7 @@ static int PrintUsage(IEnumerable<IDevDeckOperation> operations)
     Console.WriteLine("Usage:");
     Console.WriteLine("  DevDeck.Cli --selftest-overlay-contracts (offline overlay + routing checks)");
     Console.WriteLine("  DevDeck.Cli --selftest-solution-selection (offline focused VS / numbered overlay checks)");
+    Console.WriteLine("  DevDeck.Cli --selftest-sql-inspection (offline SQL identifier/action checks)");
     Console.WriteLine("  DevDeck.Cli --choose-solution (read-only discovery and selection preview)");
     Console.WriteLine("  DevDeck.Cli --overlay-demo (show P/A popup, no investigation)");
     Console.WriteLine("  DevDeck.Cli --investigate-prompt-text <text> [solution.sln] (popup if ambiguous)");

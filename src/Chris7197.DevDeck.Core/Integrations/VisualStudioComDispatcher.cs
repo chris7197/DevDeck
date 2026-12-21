@@ -14,6 +14,14 @@ public sealed class VisualStudioComDispatcher : IDisposable
 {
     public static VisualStudioComDispatcher Shared { get; } = new();
 
+    [ThreadStatic] private static IRequest? _currentRequest;
+
+    public static void ThrowIfRequestAbandoned()
+    {
+        if (_currentRequest is { CanContinue: false })
+            throw new OperationCanceledException("The Visual Studio automation request has expired. No further command was issued.");
+    }
+
     private readonly BlockingCollection<IRequest> _queue;
     private readonly Thread _worker;
     // Protects the currently running STA request and suspension state against races
@@ -64,6 +72,7 @@ public sealed class VisualStudioComDispatcher : IDisposable
         catch (TimeoutException) when (!request.Task.IsCompleted)
         {
             request.Abandon();
+            ObserveLateFault(request.Task);
             bool mayHaveRun = request.HasStarted;
             bool suspended = SuspendIfRunning(request, () => request.Task.IsCompleted);
             // The original modifying request is NEVER retried; its outcome may be unknown.
@@ -73,12 +82,17 @@ public sealed class VisualStudioComDispatcher : IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             request.Abandon();
+            ObserveLateFault(request.Task);
             // Cancellation does not stop an in-flight COM call. Keep the single STA
             // suspended until the callback really returns, then automatically recover.
             SuspendIfRunning(request, () => request.Task.IsCompleted);
             throw;
         }
     }
+
+    private static void ObserveLateFault(Task task) =>
+        _ = task.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     private bool SuspendIfRunning(IRequest request, Func<bool> hasCompleted)
     {
@@ -97,6 +111,12 @@ public sealed class VisualStudioComDispatcher : IDisposable
 
     private void WorkLoop()
     {
+        VisualStudioOleMessageFilter? filter = null;
+        try { filter = new VisualStudioOleMessageFilter(); }
+        catch (Exception ex) when (ex is COMException or DllNotFoundException or EntryPointNotFoundException or
+            PlatformNotSupportedException or InvalidCastException or MarshalDirectiveException or TypeLoadException)
+        { /* The existing dispatcher retry policy is still available. */ }
+        using var messageFilter = filter;
         foreach (IRequest request in _queue.GetConsumingEnumerable())
         {
             bool blocked;
@@ -111,9 +131,13 @@ public sealed class VisualStudioComDispatcher : IDisposable
                 continue;
             }
 
+            _currentRequest = request;
+            messageFilter?.Begin(() => request.CanContinue);
             try { request.Run(); }
             finally
             {
+                messageFilter?.End();
+                _currentRequest = null;
                 lock (_stateLock)
                 {
                     _running = null;
@@ -128,6 +152,7 @@ public sealed class VisualStudioComDispatcher : IDisposable
 
     private interface IRequest
     {
+        bool CanContinue { get; }
         void Run();
         void Fail(Exception exception);
     }
@@ -139,6 +164,7 @@ public sealed class VisualStudioComDispatcher : IDisposable
         private int _abandoned;
         public Task<T> Task => _completion.Task;
         public bool HasStarted => Volatile.Read(ref _started) != 0;
+        public bool CanContinue => Volatile.Read(ref _abandoned) == 0 && !cancellationToken.IsCancellationRequested;
         public void Abandon() => Interlocked.Exchange(ref _abandoned, 1);
         public void Fail(Exception exception) => _completion.TrySetException(exception);
 
@@ -163,6 +189,7 @@ public sealed class VisualStudioComDispatcher : IDisposable
                 {
                     try
                     {
+                        if (!CanContinue) { _completion.TrySetCanceled(); return; }
                         _completion.TrySetResult(callback());
                         return;
                     }

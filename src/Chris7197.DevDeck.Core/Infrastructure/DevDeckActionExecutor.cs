@@ -13,6 +13,7 @@ public sealed class DevDeckActionExecutor(DevDeckActionCoordinator coordinator, 
     {
         // Acquire synchronously before the first await: two fast button presses cannot
         // both be admitted while the first is waiting for a solution overlay.
+        ForegroundWindowInfo? pressWindow = new WindowsForegroundWindowReader().Read();
         IDisposable? lease = coordinator.TryBegin(request.KeyId, request.Operation.PluginActionId);
         if (lease is null)
         {
@@ -52,7 +53,11 @@ public sealed class DevDeckActionExecutor(DevDeckActionCoordinator coordinator, 
 
             request.CancellationToken.ThrowIfCancellationRequested();
             DevDeckOperationResult result = await operation.ExecuteAsync(new DevDeckOperationContext(
-                context, request.ReportProgress, request.CancellationToken, request.Settings));
+                context, request.ReportProgress, request.CancellationToken, request.Settings)
+            {
+                ForegroundCaptured = true,
+                ForegroundWindow = pressWindow
+            });
             log.WriteTrace($"Action[{traceId}] result success={result.Success} cancelled={result.Cancelled}, " +
                 $"durationMs={clock.ElapsedMilliseconds}.");
             if (result.Cancelled)

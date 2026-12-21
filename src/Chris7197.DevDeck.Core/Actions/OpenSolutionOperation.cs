@@ -34,7 +34,7 @@ public sealed class OpenSolutionOperation(VisualStudioLocator visualStudio) : ID
         IntPtr hwnd = await visualStudio.FindOpenSolutionWindowAsync(path);
         if (hwnd != IntPtr.Zero)
         {
-            return WindowActivator.Activate(hwnd)
+            return WindowActivator.Activate(hwnd, "devenv")
                 ? new(true, "Focused the Visual Studio instance already showing " + path)
                 : new(false, "Solution is already open, but Windows refused to focus its window. Use the taskbar: " + path);
         }

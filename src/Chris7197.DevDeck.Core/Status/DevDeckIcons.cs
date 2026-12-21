@@ -22,12 +22,15 @@ public static class DevDeckIcons
     public const string CloseOthers = "close-others";
     public const string FormatCSharp = "format-csharp";
     public const string FormatSql = "format-sql";
+    public const string SqlScriptObject = "sql-script-object";
+    public const string SqlDependencies = "sql-dependencies";
     public const string SqlNewQuery = "sql-newquery";
     public const string SqlExecute = "sql-execute";
     public const string SqlPlan = "sql-plan";
     public const string BrowserRefresh = "browser-refresh";
     public const string BrowserDevTools = "browser-devtools";
     public const string BrowserHardRefresh = "browser-hardrefresh";
+    public const string NotepadPlusPlus = "notepad-plus-plus";
 
     private static readonly ConcurrentDictionary<string, byte[]?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -68,6 +71,8 @@ public static class DevDeckIcons
         CloseOthers => "Close",
         FormatCSharp => "C#",
         FormatSql => "SQL",
+        SqlScriptObject => "DDL",
+        SqlDependencies => "Refs",
         SqlNewQuery => "SQL",
         SqlExecute => "Run",
         SqlPlan => "Plan",
