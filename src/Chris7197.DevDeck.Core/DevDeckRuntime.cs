@@ -61,6 +61,10 @@ public sealed class DevDeckRuntime
             new NewMigrationOperation(Migrations),
             new TeamsChannelOperation(Teams),
             new OpenInVsCodeOperation(settings, documents),
+            new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Project),
+            new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Solution),
+            new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.File),
+            new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Folder),
             new OpenProjectFileOperation(settings, vsTargets),
             new RunProjectOperation(settings, vsTargets, new VisualStudioProjectBuilder(log), Prompts),
             new CloseOtherTabsOperation(foreground, visualStudio,
@@ -81,7 +85,7 @@ public sealed class DevDeckRuntime
             new ShortcutOperation("com.chris7197.devdeck.ssms.plan", "Actual Plan", "CTRL+M", DevDeckIcons.SqlPlan, "SqlServer", Profiles, foreground),
             new ShortcutOperation("com.chris7197.devdeck.browser.refresh", "Refresh BI", "CTRL+R", DevDeckIcons.BrowserRefresh, "BrowserBi", Profiles, foreground),
             new ShortcutOperation("com.chris7197.devdeck.browser.devtools", "DevTools", "F12", DevDeckIcons.BrowserDevTools, "BrowserBi", Profiles, foreground),
-            new ShortcutOperation("com.chris7197.devdeck.browser.hardrefresh", "Hard Reload", "CTRL+SHIFT+R", DevDeckIcons.BrowserHardRefresh, "BrowserBi", Profiles, foreground)
+            new ShortcutOperation("com.chris7197.devdeck.browser.hardrefresh", "Hard Reload", "CTRL+SHIFT+R", DevDeckIcons.BrowserHardRefresh, "BrowserBi", Profiles, foreground),
         ];
         States = new DevDeckStatusService(settings, new GitProcess(log, Math.Min(settings.GitCommandTimeoutSeconds, 15), logCommands: false),
             LatestLogs, LastErrors, new MigrationProjectResolver(settings));

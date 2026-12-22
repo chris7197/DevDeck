@@ -526,6 +526,94 @@
       ]
     },
     {
+      "UUID": "com.chris7197.devdeck.openprojectnotepadpp",
+      "Icon": "images/notepad-plus-plus-action.png",
+      "Name": "Open Project in Notepad++",
+      "Tooltip": "Open the active Visual Studio document’s containing project directory as a Notepad++ workspace",
+      "States": [
+        {
+          "Image": "images/notepad-plus-plus-key.png",
+          "Title": "Project\nN++",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "com.chris7197.devdeck.opensolutionnotepadpp",
+      "Icon": "images/notepad-plus-plus-action.png",
+      "Name": "Open Solution in Notepad++",
+      "Tooltip": "Open the current Visual Studio solution directory as a Notepad++ workspace",
+      "States": [
+        {
+          "Image": "images/notepad-plus-plus-key.png",
+          "Title": "Solution\nN++",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "com.chris7197.devdeck.openfilenotepadpp",
+      "Icon": "images/notepad-plus-plus-action.png",
+      "Name": "Open File in Notepad++",
+      "Tooltip": "Open the active Visual Studio file in Notepad++ at its current cursor position",
+      "States": [
+        {
+          "Image": "images/notepad-plus-plus-key.png",
+          "Title": "File\nN++",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "com.chris7197.devdeck.openfoldernotepadpp",
+      "Icon": "images/notepad-plus-plus-action.png",
+      "Name": "Open Folder in Notepad++",
+      "Tooltip": "Open the folder containing the active Visual Studio file as a Notepad++ workspace",
+      "States": [
+        {
+          "Image": "images/notepad-plus-plus-key.png",
+          "Title": "Folder\nN++",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
       "UUID": "com.chris7197.devdeck.opensolution",
       "Icon": "images/open-solution-action.png",
       "Name": "Open Solution",
