@@ -528,12 +528,34 @@
     {
       "UUID": "com.chris7197.devdeck.openprojectnotepadpp",
       "Icon": "images/notepad-plus-plus-action.png",
-      "Name": "Open Project in Notepad++",
+      "Name": "Open Project Workspace in Notepad++",
       "Tooltip": "Open the active Visual Studio document’s containing project directory as a Notepad++ workspace",
       "States": [
         {
           "Image": "images/notepad-plus-plus-key.png",
-          "Title": "Project\nN++",
+          "Title": "Project WS\nN++",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ]
+    },
+    {
+      "UUID": "com.chris7197.devdeck.openprojectfilenotepadpp",
+      "Icon": "images/notepad-plus-plus-action.png",
+      "Name": "Open Project File in Notepad++",
+      "Tooltip": "Open the active document’s containing project file (e.g. .csproj) directly in Notepad++",
+      "States": [
+        {
+          "Image": "images/notepad-plus-plus-key.png",
+          "Title": "Project File\nN++",
           "FontSize": "13",
           "FontStyle": "Bold",
           "TitleAlignment": "bottom",

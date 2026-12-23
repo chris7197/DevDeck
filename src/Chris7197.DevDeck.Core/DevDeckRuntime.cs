@@ -62,6 +62,7 @@ public sealed class DevDeckRuntime
             new TeamsChannelOperation(Teams),
             new OpenInVsCodeOperation(settings, documents),
             new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Project),
+            new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.ProjectFile),
             new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Solution),
             new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.File),
             new OpenInNotepadPlusPlusOperation(settings, documents, NotepadPlusPlusTarget.Folder),

@@ -2,21 +2,29 @@ using System.Diagnostics;
 
 namespace chris7197.DevDeck.Core;
 
-public enum NotepadPlusPlusTarget { Project, Solution, File, Folder }
+public enum NotepadPlusPlusTarget { Project, Solution, File, Folder, ProjectFile }
 
 /// <summary>Open an exact Visual Studio target on disk, without saving or modifying VS documents.</summary>
 public sealed class OpenInNotepadPlusPlusOperation(
     DeckSettings settings, VisualStudioDocumentService documents, NotepadPlusPlusTarget target) : IDevDeckOperation
 {
+    // Keep the original workspace UUID so existing controller assignments continue working.
     public const string ProjectActionId = "com.chris7197.devdeck.openprojectnotepadpp";
+    public const string ProjectFileActionId = "com.chris7197.devdeck.openprojectfilenotepadpp";
     public const string SolutionActionId = "com.chris7197.devdeck.opensolutionnotepadpp";
     public const string FileActionId = "com.chris7197.devdeck.openfilenotepadpp";
     public const string FolderActionId = "com.chris7197.devdeck.openfoldernotepadpp";
 
-    public string Name => $"Open {target} in Notepad++";
+    public string Name => target switch
+    {
+        NotepadPlusPlusTarget.Project => "Open Project Workspace in Notepad++",
+        NotepadPlusPlusTarget.ProjectFile => "Open Project File in Notepad++",
+        _ => $"Open {target} in Notepad++"
+    };
     public string PluginActionId => target switch
     {
         NotepadPlusPlusTarget.Project => ProjectActionId,
+        NotepadPlusPlusTarget.ProjectFile => ProjectFileActionId,
         NotepadPlusPlusTarget.Solution => SolutionActionId,
         NotepadPlusPlusTarget.File => FileActionId,
         NotepadPlusPlusTarget.Folder => FolderActionId,
@@ -35,7 +43,12 @@ public sealed class OpenInNotepadPlusPlusOperation(
     public Task<DevDeckButtonState> GetStateAsync(DeveloperContext? context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string title = $"{target}\nN++";
+        string title = target switch
+        {
+            NotepadPlusPlusTarget.Project => "Project WS\nN++",
+            NotepadPlusPlusTarget.ProjectFile => "Project File\nN++",
+            _ => $"{target}\nN++"
+        };
         if (string.IsNullOrWhiteSpace(context?.SolutionPath) || !File.Exists(context.SolutionPath))
             return Task.FromResult(new DevDeckButtonState(title, "Focus VS", DeckStatus.Unavailable,
                 "Open a saved Visual Studio solution first.", IconName));
@@ -48,6 +61,7 @@ public sealed class OpenInNotepadPlusPlusOperation(
         string description = target switch
         {
             NotepadPlusPlusTarget.Project => "Open the active document's containing project folder as a Notepad++ workspace.",
+            NotepadPlusPlusTarget.ProjectFile => "Open the active document's actual containing project file (e.g. .csproj) in Notepad++.",
             NotepadPlusPlusTarget.Solution => "Open the solution folder as a Notepad++ workspace.",
             NotepadPlusPlusTarget.File => "Open the active file on disk in Notepad++ at its current cursor position.",
             _ => "Open the directory containing the active file as a Notepad++ workspace."
@@ -75,12 +89,12 @@ public sealed class OpenInNotepadPlusPlusOperation(
         {
             uint pid = context.Developer.VisualStudioProcessId ?? throw new InvalidOperationException(
                 "Select a running Visual Studio window with the required document open.");
-            if (target == NotepadPlusPlusTarget.Project)
+            if (target is NotepadPlusPlusTarget.Project or NotepadPlusPlusTarget.ProjectFile)
             {
                 VisualStudioActiveProject? project = await documents.GetActiveProjectAsync(pid, solution, context.CancellationToken);
                 if (project is null)
                     return new(false, "Open a disk-backed file belonging to a loaded Visual Studio project first.");
-                path = project.ProjectDirectory;
+                path = target == NotepadPlusPlusTarget.ProjectFile ? project.ProjectFilePath : project.ProjectDirectory;
             }
             else
             {
@@ -92,7 +106,7 @@ public sealed class OpenInNotepadPlusPlusOperation(
         }
 
         await context.ProgressAsync("Opening...");
-        bool workspace = target != NotepadPlusPlusTarget.File;
+        bool workspace = target is NotepadPlusPlusTarget.Project or NotepadPlusPlusTarget.Solution or NotepadPlusPlusTarget.Folder;
         var info = NotepadPlusPlusLauncher.CreateStartInfo(executable, path, workspace, active?.Line, active?.Column);
         context.CancellationToken.ThrowIfCancellationRequested();
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start Notepad++.");
