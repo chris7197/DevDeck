@@ -81,4 +81,18 @@ assert.equal(slot.elements.projectfile.classList.hidden, false);
 assert.equal(slot.elements.runproject.classList.hidden, false);
 slot.elements.RunProjectUseCustom.change('false');
 assert.equal(slot.last().RunProjectUseCustom, false);
+for (const suffix of ['firsterror', 'nexterror', 'showerrors', 'copyerrors']) {
+    const id = 'build.' + suffix;
+    const action = manifest.Actions.find(a => a.UUID === 'com.chris7197.devdeck.' + id);
+    assert.ok(action);
+    assert.equal(action.PropertyInspectorPath, 'property-inspector.html');
+    assert.ok(fs.existsSync(path.join(root, 'plugin', action.Icon)));
+    assert.ok(fs.existsSync(path.join(root, 'plugin', action.States[0].Image)));
+    const build = inspector(id);
+    assert.equal(build.elements.builddiagnostics.classList.hidden, false);
+    for (const section of ['slot','teams','dbflight','solution','projectfile','runproject','sql','vscode'])
+        assert.equal(build.elements[section].classList.hidden, true);
+    build.elements.Label.change('Build Error');
+    assert.equal(build.last().Label, 'Build Error');
+}
 console.log('PASS: manifest registration, separate inspectors, per-key storage, reload, default safeguards and profile slots');

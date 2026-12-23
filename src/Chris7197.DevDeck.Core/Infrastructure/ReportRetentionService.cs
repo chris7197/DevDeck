@@ -23,7 +23,7 @@ public sealed class ReportRetentionService(int retentionDays = 30, int maxCaptur
         if (!Directory.Exists(reportRoot)) return 0;
         if ((File.GetAttributes(reportRoot) & FileAttributes.ReparsePoint) != 0) return 0;
         int deleted = 0;
-        foreach (string kind in new[] { "Investigations", "DbFlights", "SqlInspection" })
+        foreach (string kind in new[] { "Investigations", "DbFlights", "SqlInspection", "BuildDiagnostics" })
         {
             string directory = Path.Combine(reportRoot, kind);
             if (!Directory.Exists(directory)) continue;

@@ -53,11 +53,16 @@ public sealed class DevDeckRuntime
         Profiles = new DevDeckProfiles(settings, foreground);
         var git = new GitProcess(log, settings.GitCommandTimeoutSeconds);
         var vsTargets = new VisualStudioTargetService(visualStudio, VisualStudioCom);
+        var buildDiagnostics = new VisualStudioBuildDiagnostics(VisualStudioCom);
         Operations =
         [
             new GitSyncOperation(new GitSyncService(settings, git, log), log, settings.SaveAllBeforeCommit),
             new LatestErrorLogOperation(LatestLogs),
             new LastErrorOperation(LastErrors, navigator, log),
+            new BuildDiagnosticsOperation(BuildDiagnosticMode.First, buildDiagnostics, foreground),
+            new BuildDiagnosticsOperation(BuildDiagnosticMode.Next, buildDiagnostics, foreground),
+            new BuildDiagnosticsOperation(BuildDiagnosticMode.Show, buildDiagnostics, foreground),
+            new BuildDiagnosticsOperation(BuildDiagnosticMode.Copy, buildDiagnostics, foreground),
             new NewMigrationOperation(Migrations),
             new TeamsChannelOperation(Teams),
             new OpenInVsCodeOperation(settings, documents),

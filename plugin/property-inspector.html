@@ -90,6 +90,9 @@ fieldset { border:0; padding:0; margin:0; } select { width:100%; background:#181
   </fieldset>
   <small>With solution mappings, the target is taken from RunProjectTargets in settings.json. Custom targets never fall back to a different mapped project.</small>
 </div>
+<div id="builddiagnostics" class="hidden">
+  <small>Focus the intended Visual Studio window after the build finishes. Errors are read from the Build Output pane; no additional configuration is required.</small>
+</div>
 <div id="slot" class="hidden">
   <small>Profile slots change behaviour with the focused application. Set the slot's channel or solution overrides here, or use ButtonPresets in plugin/settings.json for profile-specific defaults.</small>
 </div>
@@ -161,7 +164,7 @@ fieldset { border:0; padding:0; margin:0; } select { width:100%; background:#181
       action=details.action || '';
       saved=details.payload?.settings || {};
     } catch (_) { saved={}; }
-    target = action.endsWith('openprojectfile') ? 'projectfile' : action.endsWith('runproject') ? 'runproject' : action.endsWith('teamschannel') ? 'teams' :
+    target = action.startsWith('com.chris7197.devdeck.build.') ? 'builddiagnostics' : action.endsWith('openprojectfile') ? 'projectfile' : action.endsWith('runproject') ? 'runproject' : action.endsWith('teamschannel') ? 'teams' :
         action.endsWith('opensolution') ? 'solution' :
         action.endsWith('openvscode') ? 'vscode' : action.endsWith('sql.format') ? 'sql' : (action.endsWith('dbflight') || action.endsWith('sql.scriptobject') || action.endsWith('sql.dependencies')) ? 'dbflight' : action.endsWith('investigate') ? 'investigate' : 'slot';
     get(target).classList.remove('hidden');

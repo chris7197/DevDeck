@@ -4,6 +4,8 @@ using chris7197.DevDeck.Plugin;
 
 try
 {
+    TestBuildOutputParser();
+    Console.WriteLine("PASS: latest build parsing, source positions, deduplication, and custom errors");
     TestLogReaderAndSeverity();
     Console.WriteLine("PASS: tray log parsing, multiline errors, incremental notifications and rotation");
     TestActionCoordinator();
@@ -32,6 +34,49 @@ catch (Exception ex)
 {
     Console.Error.WriteLine("FAIL: " + ex);
     return 1;
+}
+
+
+static void TestBuildOutputParser()
+{
+    string output = """
+        Build started at 08:00...
+        1>C:\Old\Old.cs(2,1): error CS1001: Old error
+        ========== Build: 0 succeeded, 1 failed, 0 up-to-date, 0 skipped ==========
+        Build started at 08:01...
+        1>------ Build started: Project: App, Configuration: Debug ------
+        1>Running task
+        1>C:\App\File.cs(42,7): error CS1061: Missing member
+        2>C:\App\File.cs(42,7): error CS1061: Missing member
+        1>App.csproj : warning NU1900: error: unable to load feed
+        1>App.csproj : error NU1605: warning: package downgrade
+        1>EXEC : error : Custom script failed
+        1>##[error]broken post-build step
+        1>Unhandled exception. System.InvalidOperationException: failed
+        1>    0 Error(s)
+        ========== Build: 0 succeeded, 1 failed, 0 up-to-date, 0 skipped ==========
+        """;
+    var parsed = BuildOutputParser.Parse(output);
+    if (!parsed.HasBuildBoundary || parsed.Errors.Count != 5 || parsed.LatestOutput.Contains("Old error"))
+        throw new InvalidOperationException("Must isolate latest build, recognise errors and remove duplicate prefixes.");
+    if (parsed.Errors[0].SourceLine != 42 || parsed.Errors[0].SourceColumn != 7 ||
+        parsed.Errors[0].OutputLine != 7 || !parsed.Errors[0].Context.Contains("Running task"))
+        throw new InvalidOperationException("Must preserve original output line, source coordinates and context.");
+    if (OperatingSystem.IsWindows() && parsed.Errors[0].SourcePath != @"C:\App\File.cs")
+        throw new InvalidOperationException("Must preserve the absolute source path.");
+    var relative = BuildOutputParser.Parse(@"File.cs(3): error CS1001: Missing [C:\App\App.csproj]");
+    if (relative.HasBuildBoundary || relative.Errors.Count != 1 || relative.Errors[0].SourceLine != 3 ||
+        (OperatingSystem.IsWindows() && relative.Errors[0].SourcePath != @"C:\App\File.cs"))
+        throw new InvalidOperationException("Must resolve project-relative paths and flag missing boundaries.");
+    if (BuildOutputParser.Parse(output + "\nBuild started at 08:02...\n0 Error(s)\n========== Build: 1 succeeded, 0 failed ==========").Errors.Count != 0)
+        throw new InvalidOperationException("A successful later build must not show old errors.");
+    if (BuildOutputParser.Parse(output + "\n1>------ Build started: Project: Other ------\n1>Build cancelled.").Errors.Count != 0)
+        throw new InvalidOperationException("An incomplete later build must not show old errors.");
+    if (BuildOutputParser.Parse("info: processing errors\n0 Error(s)\nerror count: 0").Errors.Count != 0)
+        throw new InvalidOperationException("Non-error lines must not be classified as errors.");
+    if (DevDeckActionCoordinator.ResourcesFor(BuildDiagnosticsOperation.CopyActionId) !=
+        (DevDeckActionResources.Editor | DevDeckActionResources.Clipboard))
+        throw new InvalidOperationException("Copy must reserve both editor and clipboard resources.");
 }
 
 

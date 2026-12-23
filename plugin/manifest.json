@@ -705,6 +705,98 @@
       "PropertyInspectorPath": "property-inspector.html"
     },
     {
+      "UUID": "com.chris7197.devdeck.build.firsterror",
+      "Icon": "images/last-error-action.png",
+      "Name": "Find First Build Error",
+      "Tooltip": "Navigate to the first detected error in the foreground Visual Studio Build Output.",
+      "States": [
+        {
+          "Image": "images/last-error-key.png",
+          "Title": "Find First Build Error",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
+      "UUID": "com.chris7197.devdeck.build.nexterror",
+      "Icon": "images/last-error-action.png",
+      "Name": "Find Next Build Error",
+      "Tooltip": "Cycle through detected errors from the foreground Visual Studio Build Output.",
+      "States": [
+        {
+          "Image": "images/last-error-key.png",
+          "Title": "Find Next Build Error",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
+      "UUID": "com.chris7197.devdeck.build.showerrors",
+      "Icon": "images/last-error-action.png",
+      "Name": "Show Build Errors",
+      "Tooltip": "Open a searchable local report of Build Output errors and context.",
+      "States": [
+        {
+          "Image": "images/last-error-key.png",
+          "Title": "Show Build Errors",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
+      "UUID": "com.chris7197.devdeck.build.copyerrors",
+      "Icon": "images/last-error-action.png",
+      "Name": "Copy Build Errors",
+      "Tooltip": "Copy detected Build Output errors and their context to the clipboard.",
+      "States": [
+        {
+          "Image": "images/last-error-key.png",
+          "Title": "Copy Build Errors",
+          "FontSize": "13",
+          "FontStyle": "Bold",
+          "TitleAlignment": "bottom",
+          "TitleColor": "#FFFFFF"
+        }
+      ],
+      "Settings": {},
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "property-inspector.html"
+    },
+    {
       "UUID": "com.chris7197.devdeck.sql.scriptobject",
       "Icon": "images/sql-script-object-action.png",
       "Name": "Script Database Object",

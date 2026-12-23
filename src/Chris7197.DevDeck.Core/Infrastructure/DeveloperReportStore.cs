@@ -37,7 +37,7 @@ public static class DeveloperReportStore
 
     public static string CreateDirectory(string kind, string? label = null)
     {
-        if (kind is not ("DbFlights" or "Investigations" or "SqlInspection"))
+        if (kind is not ("DbFlights" or "Investigations" or "SqlInspection" or "BuildDiagnostics"))
             throw new ArgumentException("Unsupported report category.", nameof(kind));
         MaybePruneReports();
         string root = Path.Combine(ReportsRoot, kind);
